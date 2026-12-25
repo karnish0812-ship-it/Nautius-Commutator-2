@@ -14,6 +14,7 @@
     hudDot: document.getElementById("hud-dot"),
     hudTime: document.getElementById("hud-time"),
     hudFlow: document.getElementById("hud-flow"),
+    btnMute: document.getElementById("btn-mute"),
     btnRestart: document.getElementById("btn-restart"),
     overlay: document.getElementById("overlay"),
     overlayTag: document.getElementById("overlay-tag"),
@@ -30,8 +31,11 @@
     elapsed: 0,
     totalTime: 0,
     depth: CFG.BASE_DEPTH_METERS,
-    dcFlow: 0,
+    dcFlow: CFG.FLOW.start,
+    muted: false,
     paused: false,
+    amberFlash: 0,
+    pulseOffset: 0,
     interrupts: [],
     levels: [],
     rig: {
@@ -75,6 +79,26 @@
   const ventParticles = [];
   const marineSnow = [];
   const sparkArcs = [];
+  let audioCtx = null;
+
+  function playTone(freq, duration, type = "sine", volume = 0.06) {
+    if (gameState.muted) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch (_) {
+      // Ignore audio errors when autoplay is blocked
+    }
+  }
 
   function initParticles() {
     ventParticles.length = 0;
@@ -154,6 +178,13 @@
     gameState.rig.flipFlash = 1;
     gameState.rig.flipDir = dir >= 0 ? 1 : -1;
     spawnSparkArc(gameState.rig.flipDir);
+    playTone(dir >= 0 ? 520 : 440, 0.08, "triangle", 0.05);
+  }
+
+  function toggleMute() {
+    gameState.muted = !gameState.muted;
+    ui.btnMute.textContent = gameState.muted ? "🔇" : "🔊";
+    ui.btnMute.classList.toggle("muted", gameState.muted);
   }
 
   function setState(nextState) {
@@ -162,7 +193,8 @@
 
     if (nextState === STATES.PLAY) {
       gameState.elapsed = 0;
-      gameState.dcFlow = 50;
+      gameState.dcFlow = CFG.FLOW.start;
+      gameState.amberFlash = 0;
       ui.overlay.classList.remove("visible");
     } else {
       ui.overlay.classList.add("visible");
@@ -192,7 +224,8 @@
 
   function restart() {
     gameState.elapsed = 0;
-    gameState.dcFlow = 50;
+    gameState.dcFlow = CFG.FLOW.start;
+    gameState.amberFlash = 0;
     gameState.rig.angle = 0;
     gameState.rig.brushPolarity = 0;
     gameState.rig.flipFlash = 0;
@@ -216,6 +249,7 @@
   // Input listeners
   ui.btnPlay.addEventListener("click", () => restart());
   ui.btnRestart.addEventListener("click", () => restart());
+  ui.btnMute.addEventListener("click", () => toggleMute());
 
   canvas.addEventListener("pointerdown", (e) => {
     if (gameState.state !== STATES.PLAY) return;
@@ -259,10 +293,26 @@
     const brushRightIsPos = gameState.rig.brushPolarity === 1;
     gameState.rig.aligned = rotorRightIsPos === brushRightIsPos;
 
+    if (gameState.amberFlash > 0) {
+      gameState.amberFlash = Math.max(0, gameState.amberFlash - dt * 1.9);
+    }
+
     if (gameState.state === STATES.PLAY && !gameState.paused) {
       gameState.elapsed += dt;
-      const rate = gameState.rig.aligned ? 22 : -18;
+      const rate = gameState.rig.aligned ? CFG.FLOW.gainRate : -CFG.FLOW.drainRate;
       gameState.dcFlow = Math.max(0, Math.min(100, gameState.dcFlow + rate * dt));
+
+      if (gameState.rig.aligned) {
+        gameState.pulseOffset = (gameState.pulseOffset + dt * (1.1 + gameState.dcFlow * 0.012)) % 1;
+      }
+
+      if (gameState.dcFlow <= 0) {
+        gameState.amberFlash = 1;
+        spawnSparkArc(-1);
+        spawnSparkArc(1);
+        playTone(135, 0.42, "sawtooth", 0.08);
+        setState(STATES.LOSE);
+      }
     }
 
     for (let i = sparkArcs.length - 1; i >= 0; i--) {
@@ -608,13 +658,138 @@
     context.closePath();
   }
 
+  function drawBallastCables() {
+    const leftBrushX = RIG.x - RIG.brushOffset;
+    const rightBrushX = RIG.x + RIG.brushOffset;
+    const y0 = RIG.y;
+    const floorY = 656;
+
+    const leftPath = [
+      { x: leftBrushX, y: y0 + 26 },
+      { x: leftBrushX - 72, y: y0 + 135 },
+      { x: leftBrushX - 185, y: y0 + 215 },
+      { x: leftBrushX - 275, y: floorY },
+    ];
+    const rightPath = [
+      { x: rightBrushX, y: y0 + 26 },
+      { x: rightBrushX + 72, y: y0 + 135 },
+      { x: rightBrushX + 185, y: y0 + 215 },
+      { x: rightBrushX + 275, y: floorY },
+    ];
+
+    const leftColor = gameState.rig.brushPolarity === 0 ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+    const rightColor = gameState.rig.brushPolarity === 0 ? CFG.COLORS.negAmber : CFG.COLORS.posCyan;
+
+    [
+      { pts: leftPath, color: leftColor },
+      { pts: rightPath, color: rightColor },
+    ].forEach(({ pts, color }) => {
+      // Base copper cable
+      ctx.save();
+      ctx.strokeStyle = "rgba(92, 43, 18, 0.85)";
+      ctx.lineWidth = 10;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      ctx.bezierCurveTo(pts[1].x, pts[1].y, pts[2].x, pts[2].y, pts[3].x, pts[3].y);
+      ctx.stroke();
+
+      // Inner conductive line
+      ctx.strokeStyle = gameState.rig.aligned ? color : "rgba(245, 166, 35, 0.35)";
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = gameState.rig.aligned ? 0.65 : 0.4;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      ctx.bezierCurveTo(pts[1].x, pts[1].y, pts[2].x, pts[2].y, pts[3].x, pts[3].y);
+      ctx.stroke();
+      ctx.restore();
+
+      // Traveling electric pulse dots when current flows smoothly
+      if (gameState.rig.aligned && gameState.dcFlow > 1) {
+        const dotCount = 4;
+        for (let i = 0; i < dotCount; i++) {
+          const t = (gameState.pulseOffset + i / dotCount) % 1;
+          const pos = sampleCubicBezier(pts[0], pts[1], pts[2], pts[3], t);
+          ctx.save();
+          ctx.fillStyle = color;
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 14;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    });
+  }
+
+  function sampleCubicBezier(p0, p1, p2, p3, t) {
+    const u = 1 - t;
+    const tt = t * t;
+    const uu = u * u;
+    const uuu = uu * u;
+    const ttt = tt * t;
+    return {
+      x: uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
+      y: uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y,
+    };
+  }
+
+  function drawDCFlowGauge() {
+    const w = 360;
+    const h = 14;
+    const x = RIG.x - w / 2;
+    const y = RIG.y + RIG.outerRadius + 56;
+    const pct = Math.max(0, Math.min(1, gameState.dcFlow / 100));
+
+    ctx.save();
+    // Glass track
+    ctx.fillStyle = "rgba(4, 18, 30, 0.72)";
+    ctx.strokeStyle = "rgba(44, 246, 232, 0.28)";
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, x, y, w, h, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    // Fill bar
+    if (pct > 0.005) {
+      const grad = ctx.createLinearGradient(x, 0, x + w, 0);
+      grad.addColorStop(0, CFG.COLORS.negAmber);
+      grad.addColorStop(0.55, CFG.COLORS.copperHot);
+      grad.addColorStop(1, CFG.COLORS.posCyan);
+      ctx.fillStyle = grad;
+      ctx.shadowColor = gameState.rig.aligned ? CFG.COLORS.posGlow : CFG.COLORS.negGlow;
+      ctx.shadowBlur = 12;
+      roundRect(ctx, x + 2, y + 2, Math.max(8, (w - 4) * pct), h - 4, 5);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawAmberFlash() {
+    if (gameState.amberFlash <= 0) return;
+    ctx.save();
+    const alpha = gameState.amberFlash * 0.42;
+    const grad = ctx.createRadialGradient(RIG.x, RIG.y, 40, RIG.x, RIG.y, 700);
+    grad.addColorStop(0, `rgba(255, 190, 90, ${alpha * 1.2})`);
+    grad.addColorStop(0.55, `rgba(245, 166, 35, ${alpha})`);
+    grad.addColorStop(1, `rgba(245, 166, 35, 0)`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
     drawTrenchLayers();
     drawVents();
+    drawBallastCables();
     drawTwoNodeRig();
+    drawDCFlowGauge();
     drawSparkArcs();
     drawMarineSnow();
+    drawAmberFlash();
   }
 
   // Main loop with clamped dt <= 0.05s

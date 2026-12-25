@@ -173,6 +173,20 @@ body {
   transform: translateY(0);
 }
 
+.hud-icon {
+  padding: 6px 11px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--cyan);
+  border-color: rgba(44, 246, 232, 0.34);
+}
+
+.hud-icon.muted {
+  color: var(--text-muted);
+  border-color: rgba(206, 238, 248, 0.2);
+  opacity: 0.72;
+}
+
 /* Center Overlay */
 .overlay {
   position: absolute;

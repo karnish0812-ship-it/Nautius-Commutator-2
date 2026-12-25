@@ -42,17 +42,24 @@
       { x: 1115, y: 690, width: 88, height: 160, intensity: 1.05 },
     ]),
 
-    // Centered two-node commutator rig
+    // Centered two-node commutator rig (calm speed in Level 1)
     RIG: Object.freeze({
       x: 640,
-      y: 376,
-      outerRadius: 156,
-      rotorRadius: 118,
+      y: 360,
+      outerRadius: 152,
+      rotorRadius: 114,
       hubRadius: 34,
-      spinSpeed: 1.35,
-      brushOffset: 148,
+      spinSpeed: 0.72,
+      brushOffset: 144,
       brushWidth: 34,
       brushHeight: 54,
+    }),
+
+    // Direct Current Flow tuning
+    FLOW: Object.freeze({
+      start: 55,
+      gainRate: 18,
+      drainRate: 14,
     }),
 
     PARTICLE_COUNT: 52,
