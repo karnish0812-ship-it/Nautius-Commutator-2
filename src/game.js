@@ -77,6 +77,12 @@
       waveActive: false,
       waveY: CFG.HEIGHT,
     },
+    pistons: {
+      extension: 0,
+      maxExtension: 495,
+      active: false,
+    },
+    loseReason: "FLOW LOST",
     reversal: {
       timer: 0,
       warningTimer: 0,
@@ -465,9 +471,9 @@
         ui.btnPlay.textContent = gameState.level < CFG.LEVELS.length ? "NEXT LEVEL" : "PLAY AGAIN";
         ui.overlayHint.textContent = "Press R for instant restart";
       } else if (nextState === STATES.LOSE) {
-        ui.overlayTag.textContent = "ARC FAULT";
+        ui.overlayTag.textContent = gameState.loseReason || "FLOW LOST";
         ui.overlayTitle.textContent = "COMMUTATOR LOST";
-        ui.overlaySub.textContent = `Flow ${Math.round(gameState.dcFlow)}%`;
+        ui.overlaySub.textContent = `Flow ${Math.round(gameState.dcFlow)}% · Depth ${Math.round(gameState.depthPressure)}%`;
         ui.btnPlay.textContent = "RETRY";
         ui.overlayHint.textContent = "Press R for instant restart";
       }
@@ -512,6 +518,9 @@
     gameState.ventSurge.warnDuration = lvlCfg.ventSurgeWarnDuration || 1.2;
     gameState.ventSurge.waveActive = false;
     gameState.ventSurge.waveY = CFG.HEIGHT;
+    gameState.pistons.extension = 0;
+    gameState.pistons.active = false;
+    gameState.loseReason = "FLOW LOST";
     gameState.reversal.timer = lvlCfg.reversalInterval || 0;
     gameState.reversal.warningTimer = 0;
     gameState.reversal.warnDuration = lvlCfg.reversalWarnDuration || 1.0;
@@ -793,11 +802,52 @@
         }
       }
 
-      if (gameState.dcFlow <= 0 || (lvlCfg.depthGradient > 0 && gameState.depthPressure >= 100)) {
+      // Hydraulic trench pistons pressing inward during high-depth surges
+      const pis = gameState.pistons;
+      const shouldPress =
+        lvlCfg.depthGradient > 0 &&
+        (gameState.depthPressure >= 55 || gameState.ventSurge.waveActive);
+      pis.active = shouldPress;
+      if (shouldPress) {
+        const pressureFactor = Math.max(0, (gameState.depthPressure - 55) / 45);
+        const targetExt = 110 + pressureFactor * (pis.maxExtension - 110) +
+          (gameState.ventSurge.waveActive ? 95 : 0);
+        pis.extension += (Math.min(pis.maxExtension, targetExt) - pis.extension) * Math.min(1, dt * 2.2);
+      } else {
+        pis.extension = Math.max(0, pis.extension - 110 * dt);
+      }
+
+      // AABB collision check against the rig chassis
+      const rigLeft = RIG.x - RIG.outerRadius;
+      const rigRight = RIG.x + RIG.outerRadius;
+      const pistonCrushed =
+        lvlCfg.depthGradient > 0 &&
+        gameState.dash.invulnTimer <= 0 &&
+        (pis.extension >= rigLeft || CFG.WIDTH - pis.extension <= rigRight);
+
+      if (gameState.dcFlow <= 0) {
+        gameState.loseReason = "FLOW LOST";
         gameState.amberFlash = 1;
         spawnSparkArc(-1);
         spawnSparkArc(1);
         playTone(135, 0.42, "sawtooth", 0.08);
+        setState(STATES.LOSE);
+      } else if (pistonCrushed || (lvlCfg.depthGradient > 0 && gameState.depthPressure >= 100)) {
+        gameState.loseReason = "CRUSHED";
+        gameState.amberFlash = 1;
+        spawnSparkArc(-1);
+        spawnSparkArc(1);
+        playTone(110, 0.48, "sawtooth", 0.09);
+        setState(STATES.LOSE);
+      } else if (
+        lvlCfg.dashPenaltyEnabled &&
+        gameState.batteries.a <= 0 &&
+        gameState.batteries.b <= 0 &&
+        gameState.dcFlow < 15
+      ) {
+        gameState.loseReason = "BATTERY DEPLETED";
+        gameState.amberFlash = 1;
+        playTone(130, 0.4, "square", 0.075);
         setState(STATES.LOSE);
       } else if (gameState.elapsed >= lvlCfg.duration) {
         playTone(660, 0.28, "sine", 0.07);
@@ -1981,6 +2031,38 @@
     }
   }
 
+  function drawHydraulicPistons() {
+    const ext = gameState.pistons.extension;
+    if (ext <= 1) return;
+
+    const topY = 92;
+    const botY = CFG.HEIGHT - 78;
+    const h = botY - topY;
+    const isWarn = ext > RIG.x - RIG.outerRadius - 90;
+
+    ctx.save();
+    // Left basalt piston
+    ctx.fillStyle = "#081c2c";
+    ctx.strokeStyle = isWarn ? CFG.COLORS.negAmber : "rgba(44, 246, 232, 0.4)";
+    ctx.lineWidth = 3;
+    ctx.fillRect(0, topY, ext, h);
+    ctx.strokeRect(0, topY, ext, h);
+
+    // Hazard stripe edge on left piston face
+    ctx.fillStyle = isWarn ? "rgba(245, 166, 35, 0.72)" : "rgba(223, 120, 48, 0.45)";
+    ctx.fillRect(ext - 10, topY, 10, h);
+
+    // Right basalt piston
+    const rx = CFG.WIDTH - ext;
+    ctx.fillStyle = "#081c2c";
+    ctx.fillRect(rx, topY, ext, h);
+    ctx.strokeRect(rx, topY, ext, h);
+
+    ctx.fillStyle = isWarn ? "rgba(245, 166, 35, 0.72)" : "rgba(223, 120, 48, 0.45)";
+    ctx.fillRect(rx, topY, 10, h);
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
     ctx.save();
@@ -1992,6 +2074,7 @@
     drawVents();
     drawVentSurge();
     drawDepthGradient();
+    drawHydraulicPistons();
     drawBallastCables();
     drawTwoNodeRig();
     drawRotorNeedle();
