@@ -366,8 +366,24 @@ body {
   background: radial-gradient(circle at center, rgba(2, 10, 18, 0.25) 0%, rgba(1, 6, 12, 0.62) 100%);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.22s ease;
+  transition: opacity 0.16s ease;
   z-index: 20;
+}
+
+.controls-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.controls-legend b {
+  color: var(--cyan);
+  font-weight: 700;
 }
 
 .overlay.visible {

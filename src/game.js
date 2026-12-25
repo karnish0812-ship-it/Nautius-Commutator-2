@@ -23,6 +23,7 @@
     batBFill: document.getElementById("bat-b-fill"),
     hintStrip: document.getElementById("hint-strip"),
     levelSelect: document.getElementById("level-select"),
+    controlsLegend: document.getElementById("controls-legend"),
     btnMute: document.getElementById("btn-mute"),
     btnRestart: document.getElementById("btn-restart"),
     overlay: document.getElementById("overlay"),
@@ -533,10 +534,12 @@
         ui.overlayTitle.textContent = "NAUTILUS COMMUTATOR";
         ui.overlaySub.textContent = "Abyssal Trench Sector";
         ui.levelSelect.classList.remove("hidden");
+        if (ui.controlsLegend) ui.controlsLegend.classList.remove("hidden");
         renderLevelSelect();
         ui.btnPlay.textContent = "PLAY";
         ui.overlayHint.textContent = "A / D or Click to flip · R to restart";
       } else if (nextState === STATES.WIN) {
+        if (ui.controlsLegend) ui.controlsLegend.classList.add("hidden");
         const earned = computeStars();
         const prevStars = progress.stars[gameState.level] || 0;
         const prevBest = progress.bestTimes[gameState.level];
@@ -557,6 +560,7 @@
         ui.btnPlay.textContent = gameState.level < CFG.LEVELS.length ? "NEXT LEVEL" : "PLAY AGAIN";
         ui.overlayHint.textContent = "Press R for instant restart";
       } else if (nextState === STATES.LOSE) {
+        if (ui.controlsLegend) ui.controlsLegend.classList.add("hidden");
         ui.overlayTag.textContent = gameState.loseReason || "FLOW LOST";
         ui.overlayTitle.textContent = "COMMUTATOR LOST";
         ui.overlaySub.textContent = `Flow ${Math.round(gameState.dcFlow)}% · Depth ${Math.round(gameState.depthPressure)}%`;
