@@ -62,6 +62,14 @@
       lowPowerFlash: 0,
       afterimages: [],
     },
+    arcFlash: {
+      timer: 0,
+      lockedNode: -1,
+      lockTimer: 0,
+      lockDuration: 2.0,
+      stunTimer: 0,
+      shakeTimer: 0,
+    },
     interrupts: [],
     levels: CFG.LEVELS.slice(),
     currentLevelConfig: CFG.LEVELS[0],
@@ -256,6 +264,9 @@
   }
 
   function flipPolarity(dir = 1) {
+    if (gameState.arcFlash.stunTimer > 0) return;
+
+    const lvlCfg = gameState.currentLevelConfig || CFG.LEVELS[0];
     gameState.rig.brushPolarity = gameState.rig.brushPolarity === 0 ? 1 : 0;
     gameState.rig.flipFlash = 1;
     gameState.rig.flipDir = dir >= 0 ? 1 : -1;
@@ -266,6 +277,18 @@
       gameState.batteries.a = clampBattery(gameState.batteries.a - CFG.BATTERY.flipCost);
     } else {
       gameState.batteries.b = clampBattery(gameState.batteries.b - CFG.BATTERY.flipCost);
+    }
+
+    // Check if flipping onto a locked amber overload node
+    if (lvlCfg.arcFlashInterval && gameState.arcFlash.lockedNode >= 0) {
+      const hitNode = gameState.rig.brushPolarity % lvlCfg.nodes;
+      if (hitNode === gameState.arcFlash.lockedNode) {
+        gameState.dcFlow = Math.max(0, gameState.dcFlow - lvlCfg.arcFlashFlowPenalty);
+        gameState.arcFlash.stunTimer = lvlCfg.arcFlashStunDuration;
+        gameState.arcFlash.shakeTimer = 0.28;
+        gameState.amberFlash = 0.65;
+        playTone(150, 0.22, "sawtooth", 0.08);
+      }
     }
 
     spawnSparkArc(gameState.rig.flipDir);
@@ -345,6 +368,12 @@
     gameState.dash.invulnTimer = 0;
     gameState.dash.lowPowerFlash = 0;
     gameState.dash.afterimages.length = 0;
+    gameState.arcFlash.timer = lvlCfg.arcFlashInterval || 0;
+    gameState.arcFlash.lockedNode = -1;
+    gameState.arcFlash.lockTimer = 0;
+    gameState.arcFlash.lockDuration = lvlCfg.arcFlashDuration || 2.0;
+    gameState.arcFlash.stunTimer = 0;
+    gameState.arcFlash.shakeTimer = 0;
     gameState.rig.angle = 0;
     gameState.rig.spinSpeed = lvlCfg.spinSpeed;
     gameState.rig.brushPolarity = 0;
@@ -433,7 +462,7 @@
   function update(dt) {
     gameState.totalTime += dt;
 
-    if (gameState.dash.cooldown > 0) {
+      if (gameState.dash.cooldown > 0) {
       gameState.dash.cooldown = Math.max(0, gameState.dash.cooldown - dt);
     }
     if (gameState.dash.invulnTimer > 0) {
@@ -503,6 +532,30 @@
       if (gameState.rig.aligned || gameState.dash.active) {
         const speedBoost = gameState.dash.active ? 3.2 : 1.0;
         gameState.pulseOffset = (gameState.pulseOffset + dt * speedBoost * (1.1 + gameState.dcFlow * 0.012)) % 1;
+      }
+
+      // Arc Flash Interrupt (Level 3+)
+      if (lvlCfg.arcFlashInterval > 0) {
+        const af = gameState.arcFlash;
+        if (af.stunTimer > 0) af.stunTimer = Math.max(0, af.stunTimer - dt);
+        if (af.shakeTimer > 0) af.shakeTimer = Math.max(0, af.shakeTimer - dt);
+
+        if (af.lockedNode >= 0) {
+          af.lockTimer -= dt;
+          if (af.lockTimer <= 0) {
+            af.lockedNode = -1;
+            af.lockTimer = 0;
+            af.timer = lvlCfg.arcFlashInterval;
+          }
+        } else {
+          af.timer -= dt;
+          if (af.timer <= 0) {
+            af.lockedNode = Math.floor(Math.random() * lvlCfg.nodes);
+            af.lockDuration = lvlCfg.arcFlashDuration;
+            af.lockTimer = lvlCfg.arcFlashDuration;
+            playTone(210, 0.25, "square", 0.055);
+          }
+        }
       }
 
       // Crushing depth gradient & ballast vent (Level 2+)
@@ -865,10 +918,25 @@
       ctx.stroke();
 
       // Node cap
-      ctx.fillStyle = w.color;
+      const isLocked = gameState.arcFlash.lockedNode === i;
+      ctx.fillStyle = isLocked ? CFG.COLORS.negAmber : w.color;
       ctx.beginPath();
-      ctx.arc(nx, ny, 9.5, 0, Math.PI * 2);
+      ctx.arc(nx, ny, isLocked ? 12 : 9.5, 0, Math.PI * 2);
       ctx.fill();
+
+      // Shrinking countdown ring around the locked amber overload node
+      if (isLocked && gameState.arcFlash.lockDuration > 0) {
+        const frac = Math.max(0, gameState.arcFlash.lockTimer / gameState.arcFlash.lockDuration);
+        ctx.save();
+        ctx.strokeStyle = CFG.COLORS.copperHot;
+        ctx.lineWidth = 3.5;
+        ctx.shadowColor = CFG.COLORS.negGlow;
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(nx, ny, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Center copper hub
@@ -1232,6 +1300,11 @@
 
   function render() {
     ctx.clearRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
+    ctx.save();
+    if (gameState.arcFlash.shakeTimer > 0) {
+      const mag = 6 * (gameState.arcFlash.shakeTimer / 0.28);
+      ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+    }
     drawTrenchLayers();
     drawVents();
     drawDepthGradient();
@@ -1243,6 +1316,7 @@
     drawMarineSnow();
     drawLowBatteryPulse();
     drawAmberFlash();
+    ctx.restore();
   }
 
   // Main loop with clamped dt <= 0.05s
