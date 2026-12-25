@@ -21,6 +21,7 @@
     batAFill: document.getElementById("bat-a-fill"),
     batBFill: document.getElementById("bat-b-fill"),
     hintStrip: document.getElementById("hint-strip"),
+    levelSelect: document.getElementById("level-select"),
     btnMute: document.getElementById("btn-mute"),
     btnRestart: document.getElementById("btn-restart"),
     overlay: document.getElementById("overlay"),
@@ -440,6 +441,66 @@
     ui.btnMute.classList.toggle("muted", gameState.muted);
   }
 
+  const STORAGE_KEY = "nautilus_commutator_progress_v1";
+
+  function loadProgress() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          return {
+            unlocked: Math.max(1, Number(parsed.unlocked) || 1),
+            bestTimes: parsed.bestTimes || {},
+            stars: parsed.stars || {},
+          };
+        }
+      }
+    } catch (_) {
+      // Ignore storage errors
+    }
+    return { unlocked: 1, bestTimes: {}, stars: {} };
+  }
+
+  function saveProgress(prog) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(prog));
+    } catch (_) {
+      // Ignore storage errors
+    }
+  }
+
+  const progress = loadProgress();
+  gameState.progress = progress;
+
+  function renderLevelSelect() {
+    if (!ui.levelSelect) return;
+    ui.levelSelect.innerHTML = "";
+    CFG.LEVELS.forEach((lvl) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "lvl-btn" + (gameState.level === lvl.id ? " active" : "");
+      const s = progress.stars[lvl.id] || 0;
+      const starText = "★".repeat(s) + "☆".repeat(3 - s);
+      const best = progress.bestTimes[lvl.id];
+      btn.title = best ? `Level ${lvl.id}: Best ${best.toFixed(1)}s` : `Level ${lvl.id}: ${lvl.name}`;
+      btn.innerHTML = `<span>${lvl.id}</span><span class="lvl-stars">${starText}</span>`;
+      btn.addEventListener("click", () => {
+        gameState.level = lvl.id;
+        restart();
+      });
+      ui.levelSelect.appendChild(btn);
+    });
+  }
+
+  function computeStars() {
+    const avgBat = (gameState.batteries.a + gameState.batteries.b) * 0.5;
+    const score = avgBat * 0.5 + gameState.dcFlow * 0.5;
+    if (score >= 72) return 3;
+    if (score >= 45) return 2;
+    return 1;
+  }
+
   function setState(nextState) {
     if (!STATES[nextState]) return;
     gameState.state = nextState;
@@ -462,19 +523,36 @@
         ui.overlayTag.textContent = "G1099";
         ui.overlayTitle.textContent = "NAUTILUS COMMUTATOR";
         ui.overlaySub.textContent = "Abyssal Trench Sector";
+        ui.levelSelect.classList.remove("hidden");
+        renderLevelSelect();
         ui.btnPlay.textContent = "PLAY";
         ui.overlayHint.textContent = "A / D or Click to flip · R to restart";
       } else if (nextState === STATES.WIN) {
-        ui.overlayTag.textContent = "SECTOR CLEAR";
+        const earned = computeStars();
+        const prevStars = progress.stars[gameState.level] || 0;
+        const prevBest = progress.bestTimes[gameState.level];
+        progress.stars[gameState.level] = Math.max(prevStars, earned);
+        if (!prevBest || gameState.elapsed < prevBest) {
+          progress.bestTimes[gameState.level] = gameState.elapsed;
+        }
+        if (gameState.level < CFG.LEVELS.length) {
+          progress.unlocked = Math.max(progress.unlocked, gameState.level + 1);
+        }
+        saveProgress(progress);
+
+        ui.overlayTag.textContent = `SECTOR CLEAR · ${"★".repeat(earned)}${"☆".repeat(3 - earned)}`;
         ui.overlayTitle.textContent = "DC FLOW LOCKED";
-        ui.overlaySub.textContent = `Time ${gameState.elapsed.toFixed(1)}s`;
+        ui.overlaySub.textContent = `Time ${gameState.elapsed.toFixed(1)}s · Best ${progress.bestTimes[gameState.level].toFixed(1)}s`;
+        ui.levelSelect.classList.remove("hidden");
+        renderLevelSelect();
         ui.btnPlay.textContent = gameState.level < CFG.LEVELS.length ? "NEXT LEVEL" : "PLAY AGAIN";
         ui.overlayHint.textContent = "Press R for instant restart";
       } else if (nextState === STATES.LOSE) {
         ui.overlayTag.textContent = gameState.loseReason || "FLOW LOST";
         ui.overlayTitle.textContent = "COMMUTATOR LOST";
         ui.overlaySub.textContent = `Flow ${Math.round(gameState.dcFlow)}% · Depth ${Math.round(gameState.depthPressure)}%`;
-        ui.btnPlay.textContent = "RETRY";
+        ui.levelSelect.classList.add("hidden");
+        ui.btnPlay.textContent = "RETRY LEVEL";
         ui.overlayHint.textContent = "Press R for instant restart";
       }
     }

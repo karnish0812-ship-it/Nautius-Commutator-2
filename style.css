@@ -292,6 +292,55 @@ body {
   transform: translateX(-50%) translateY(0);
 }
 
+/* Level Select Row (MENU / WIN) */
+.level-select {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0 6px;
+}
+
+.level-select.hidden {
+  display: none;
+}
+
+.lvl-btn {
+  cursor: pointer;
+  min-width: 54px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(5, 22, 36, 0.72);
+  border: 1px solid rgba(44, 246, 232, 0.24);
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.lvl-btn:hover {
+  border-color: var(--cyan);
+  background: rgba(44, 246, 232, 0.12);
+  transform: translateY(-1px);
+}
+
+.lvl-btn.active {
+  border-color: var(--copper-hot);
+  background: rgba(240, 138, 60, 0.18);
+  box-shadow: 0 0 14px rgba(240, 138, 60, 0.28);
+}
+
+.lvl-stars {
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 1px;
+  color: var(--copper-hot);
+}
+
 /* Center Overlay */
 .overlay {
   position: absolute;
