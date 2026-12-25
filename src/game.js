@@ -409,9 +409,9 @@
     if (e.repeat) return;
     if (e.code === "KeyR") {
       restart();
-    } else if (e.code === "KeyA" || e.code === "ArrowLeft") {
+    } else if (e.code === "KeyA" || e.code === "KeyQ" || e.code === "ArrowLeft") {
       if (gameState.state === STATES.PLAY) flipPolarity(-1);
-    } else if (e.code === "KeyD" || e.code === "ArrowRight") {
+    } else if (e.code === "KeyD" || e.code === "KeyE" || e.code === "ArrowRight") {
       if (gameState.state === STATES.PLAY) flipPolarity(1);
     } else if (e.code === "Space") {
       e.preventDefault();
@@ -698,6 +698,12 @@
   }
 
   function drawTwoNodeRig() {
+    const lvlCfg = gameState.currentLevelConfig || CFG.LEVELS[0];
+    if (lvlCfg.nodes >= 3) {
+      drawThreeNodeRig();
+      return;
+    }
+
     const { x, y, angle, brushPolarity, aligned, flipFlash } = gameState.rig;
     const leftColor = brushPolarity === 0 ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
     const rightColor = brushPolarity === 0 ? CFG.COLORS.negAmber : CFG.COLORS.posCyan;
@@ -785,6 +791,101 @@
     ctx.arc(0, 0, RIG.hubRadius * 0.52, 0, Math.PI * 2);
     ctx.stroke();
 
+    ctx.restore();
+
+    // Left & Right glowing copper brush contacts
+    drawBrushContact(-RIG.brushOffset, leftColor, -1, flipFlash);
+    drawBrushContact(RIG.brushOffset, rightColor, 1, flipFlash);
+
+    ctx.restore();
+  }
+
+  function drawThreeNodeRig() {
+    const { x, y, angle, brushPolarity, aligned, flipFlash } = gameState.rig;
+    const leftColor = brushPolarity === 0 ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+    const rightColor = brushPolarity === 0 ? CFG.COLORS.negAmber : CFG.COLORS.posCyan;
+    const windows = [
+      { color: CFG.COLORS.posCyan, glow: CFG.COLORS.posGlow, label: "+" },
+      { color: CFG.COLORS.negAmber, glow: CFG.COLORS.negGlow, label: "−" },
+      { color: CFG.COLORS.neutralSlate, glow: CFG.COLORS.neutralGlow, label: "○" },
+    ];
+    const step = (Math.PI * 2) / 3;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Distinct glowing edge ring telegraphing upcoming polarity windows
+    for (let i = 0; i < 3; i++) {
+      const start = angle + i * step - step * 0.44;
+      const end = angle + i * step + step * 0.44;
+      ctx.strokeStyle = windows[i].color;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, RIG.outerRadius + 10, start, end);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Stator housing ring
+    ctx.strokeStyle = "rgba(223, 120, 48, 0.32)";
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.outerRadius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Spinning 3-node rotor spaced at 120° intervals
+    ctx.save();
+    ctx.rotate(angle);
+    for (let i = 0; i < 3; i++) {
+      const w = windows[i];
+      const a0 = i * step - step * 0.38;
+      const a1 = i * step + step * 0.38;
+      const mid = i * step;
+
+      // Polarity window arc
+      ctx.strokeStyle = w.color;
+      ctx.lineWidth = 14;
+      ctx.lineCap = "round";
+      ctx.shadowColor = w.glow;
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.arc(0, 0, RIG.rotorRadius, a0, a1);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Copper spoke
+      const nx = Math.cos(mid) * (RIG.rotorRadius - 10);
+      const ny = Math.sin(mid) * (RIG.rotorRadius - 10);
+      ctx.strokeStyle = CFG.COLORS.copper;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(nx, ny);
+      ctx.stroke();
+
+      // Node cap
+      ctx.fillStyle = w.color;
+      ctx.beginPath();
+      ctx.arc(nx, ny, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Center copper hub
+    const hub = ctx.createRadialGradient(0, 0, 4, 0, 0, RIG.hubRadius);
+    hub.addColorStop(0, "#fff0cc");
+    hub.addColorStop(0.5, CFG.COLORS.copperHot);
+    hub.addColorStop(1, CFG.COLORS.copperDark);
+    ctx.fillStyle = hub;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.hubRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = aligned ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.hubRadius * 0.52, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
 
     // Left & Right glowing copper brush contacts
