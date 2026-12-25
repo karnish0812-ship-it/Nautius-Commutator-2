@@ -112,16 +112,45 @@
 
   window.gameState = gameState;
 
-  // Ambient particles & flip spark arcs
+  // Ambient particles, flip spark arcs, burst particles & floating popups
   const ventParticles = [];
   const marineSnow = [];
   const sparkArcs = [];
+  const burstParticles = [];
+  const floatingPopups = [];
   let audioCtx = null;
+  let humOsc = null;
+  let humGain = null;
+  let alarmCooldown = 0;
+
+  function ensureAudio() {
+    try {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      if (!humOsc && audioCtx) {
+        humOsc = audioCtx.createOscillator();
+        humGain = audioCtx.createGain();
+        humOsc.type = "sine";
+        humOsc.frequency.setValueAtTime(62, audioCtx.currentTime);
+        humGain.gain.setValueAtTime(0, audioCtx.currentTime);
+        humOsc.connect(humGain);
+        humGain.connect(audioCtx.destination);
+        humOsc.start();
+      }
+    } catch (_) {
+      // Ignore audio errors when autoplay is blocked
+    }
+  }
 
   function playTone(freq, duration, type = "sine", volume = 0.06) {
     if (gameState.muted) return;
+    ensureAudio();
+    if (!audioCtx) return;
     try {
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.type = type;
@@ -133,8 +162,60 @@
       osc.start();
       osc.stop(audioCtx.currentTime + duration);
     } catch (_) {
-      // Ignore audio errors when autoplay is blocked
+      // Ignore audio errors
     }
+  }
+
+  function playDashWhoosh() {
+    if (gameState.muted) return;
+    ensureAudio();
+    if (!audioCtx) return;
+    try {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(640, audioCtx.currentTime + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(140, audioCtx.currentTime + 0.32);
+      gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.08, audioCtx.currentTime + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.34);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.35);
+    } catch (_) {
+      // Ignore audio errors
+    }
+  }
+
+  function spawnBurst(x, y, color, count = 14) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 75 + Math.random() * 190;
+      burstParticles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r: 1.5 + Math.random() * 2.5,
+        color,
+        life: 1,
+        decay: 2.2 + Math.random() * 1.4,
+      });
+    }
+  }
+
+  function spawnPopup(x, y, text, color) {
+    floatingPopups.push({
+      x,
+      y,
+      text,
+      color,
+      vy: -42,
+      life: 1,
+      decay: 1.25,
+    });
   }
 
   function initParticles() {
@@ -260,7 +341,11 @@
     gameState.dcFlow = Math.min(100, gameState.dcFlow + CFG.DASH.flowBoost);
     spawnSparkArc(-1);
     spawnSparkArc(1);
-    playTone(380, 0.16, "sawtooth", 0.055);
+    spawnBurst(RIG.x - RIG.brushOffset, RIG.y, CFG.COLORS.posCyan, 16);
+    spawnBurst(RIG.x + RIG.brushOffset, RIG.y, CFG.COLORS.copperHot, 16);
+    spawnPopup(RIG.x, RIG.y - RIG.outerRadius - 12, `+${CFG.DASH.flowBoost} DC`, CFG.COLORS.posCyan);
+    spawnPopup(RIG.x, RIG.y - RIG.outerRadius + 12, `-${CFG.DASH.batteryCost} BAT`, CFG.COLORS.negAmber);
+    playDashWhoosh();
   }
 
   function flipPolarity(dir = 1) {
@@ -292,7 +377,11 @@
     }
 
     spawnSparkArc(gameState.rig.flipDir);
-    playTone(dir >= 0 ? 520 : 440, 0.08, "triangle", 0.05);
+    const burstColor = gameState.rig.brushPolarity === 0 ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+    const burstX = RIG.x + gameState.rig.flipDir * RIG.brushOffset;
+    spawnBurst(burstX, RIG.y, burstColor, 12);
+    spawnPopup(burstX, RIG.y - 34, `-${CFG.BATTERY.flipCost} BAT`, CFG.COLORS.negAmber);
+    playTone(dir >= 0 ? 520 : 440, 0.06, "triangle", 0.05);
   }
 
   function toggleMute() {
@@ -379,6 +468,8 @@
     gameState.rig.brushPolarity = 0;
     gameState.rig.flipFlash = 0;
     sparkArcs.length = 0;
+    burstParticles.length = 0;
+    floatingPopups.length = 0;
     setState(STATES.PLAY);
   }
 
@@ -593,6 +684,41 @@
     for (let i = sparkArcs.length - 1; i >= 0; i--) {
       sparkArcs[i].life -= sparkArcs[i].decay * dt;
       if (sparkArcs[i].life <= 0) sparkArcs.splice(i, 1);
+    }
+
+    for (let i = burstParticles.length - 1; i >= 0; i--) {
+      const bp = burstParticles[i];
+      bp.x += bp.vx * dt;
+      bp.y += bp.vy * dt;
+      bp.vx *= 0.94;
+      bp.vy *= 0.94;
+      bp.life -= bp.decay * dt;
+      if (bp.life <= 0) burstParticles.splice(i, 1);
+    }
+
+    for (let i = floatingPopups.length - 1; i >= 0; i--) {
+      const fp = floatingPopups[i];
+      fp.y += fp.vy * dt;
+      fp.life -= fp.decay * dt;
+      if (fp.life <= 0) floatingPopups.splice(i, 1);
+    }
+
+    // Electric hum & depth alarm audio update
+    if (humGain && humOsc && audioCtx) {
+      const targetVol = gameState.muted || gameState.state !== STATES.PLAY ? 0 : 0.018 + (gameState.dcFlow / 100) * 0.022;
+      humGain.gain.setTargetAtTime(targetVol, audioCtx.currentTime, 0.1);
+      humOsc.frequency.setTargetAtTime(58 + (gameState.dcFlow / 100) * 32, audioCtx.currentTime, 0.1);
+    }
+    if (alarmCooldown > 0) alarmCooldown -= dt;
+    const activeLvl = gameState.currentLevelConfig || CFG.LEVELS[0];
+    if (
+      gameState.state === STATES.PLAY &&
+      activeLvl.depthGradient > 0 &&
+      gameState.depthPressure >= (activeLvl.warningThreshold || 65) &&
+      alarmCooldown <= 0
+    ) {
+      playTone(420, 0.11, "sine", 0.035);
+      alarmCooldown = 1.25;
     }
 
     for (let i = 0; i < ventParticles.length; i++) {
@@ -1298,6 +1424,69 @@
     ctx.restore();
   }
 
+  function drawStatusVignettes() {
+    if (gameState.dcFlow >= 90) {
+      const pulse = (Math.sin(gameState.totalTime * 4.2) * 0.5 + 0.5) * 0.16;
+      ctx.save();
+      const grad = ctx.createRadialGradient(RIG.x, RIG.y, 260, RIG.x, RIG.y, 760);
+      grad.addColorStop(0, "rgba(44, 246, 232, 0)");
+      grad.addColorStop(1, `rgba(44, 246, 232, ${pulse})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
+      ctx.restore();
+    } else if (gameState.dcFlow < 20 && gameState.state === STATES.PLAY) {
+      const pulse = (Math.sin(gameState.totalTime * 7.5) * 0.5 + 0.5) * 0.28;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 77, 109, ${pulse + 0.18})`;
+      ctx.lineWidth = 14;
+      ctx.strokeRect(7, 7, CFG.WIDTH - 14, CFG.HEIGHT - 14);
+      ctx.restore();
+    }
+  }
+
+  function drawBurstAndPopups() {
+    for (const bp of burstParticles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, bp.life);
+      ctx.fillStyle = bp.color;
+      ctx.shadowColor = bp.color;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(bp.x, bp.y, bp.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const fp of floatingPopups) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, fp.life);
+      ctx.font = "800 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = fp.color;
+      ctx.shadowColor = fp.color;
+      ctx.shadowBlur = 8;
+      ctx.fillText(fp.text, fp.x, fp.y);
+      ctx.restore();
+    }
+  }
+
+  function drawRotorNeedle() {
+    ctx.save();
+    ctx.translate(RIG.x, RIG.y);
+    ctx.rotate(gameState.rig.angle);
+    ctx.strokeStyle = "#fff5dc";
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = "round";
+    ctx.shadowColor = gameState.rig.aligned ? CFG.COLORS.posGlow : CFG.COLORS.negGlow;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(RIG.rotorRadius - 22, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
     ctx.save();
@@ -1310,11 +1499,14 @@
     drawDepthGradient();
     drawBallastCables();
     drawTwoNodeRig();
+    drawRotorNeedle();
     drawDashWave();
     drawDCFlowGauge();
     drawSparkArcs();
+    drawBurstAndPopups();
     drawMarineSnow();
     drawLowBatteryPulse();
+    drawStatusVignettes();
     drawAmberFlash();
     ctx.restore();
   }
