@@ -70,6 +70,13 @@
       stunTimer: 0,
       shakeTimer: 0,
     },
+    ventSurge: {
+      timer: 0,
+      warningTimer: 0,
+      warnDuration: 1.2,
+      waveActive: false,
+      waveY: CFG.HEIGHT,
+    },
     interrupts: [],
     levels: CFG.LEVELS.slice(),
     currentLevelConfig: CFG.LEVELS[0],
@@ -463,6 +470,11 @@
     gameState.arcFlash.lockDuration = lvlCfg.arcFlashDuration || 2.0;
     gameState.arcFlash.stunTimer = 0;
     gameState.arcFlash.shakeTimer = 0;
+    gameState.ventSurge.timer = lvlCfg.ventSurgeInterval || 0;
+    gameState.ventSurge.warningTimer = 0;
+    gameState.ventSurge.warnDuration = lvlCfg.ventSurgeWarnDuration || 1.2;
+    gameState.ventSurge.waveActive = false;
+    gameState.ventSurge.waveY = CFG.HEIGHT;
     gameState.rig.angle = 0;
     gameState.rig.spinSpeed = lvlCfg.spinSpeed;
     gameState.rig.brushPolarity = 0;
@@ -645,6 +657,50 @@
             af.lockDuration = lvlCfg.arcFlashDuration;
             af.lockTimer = lvlCfg.arcFlashDuration;
             playTone(210, 0.25, "square", 0.055);
+          }
+        }
+      }
+
+      // Vent Surge & Pressure Wave Interrupt (Level 4+)
+      if (lvlCfg.ventSurgeInterval > 0) {
+        const vs = gameState.ventSurge;
+        if (vs.waveActive) {
+          vs.waveY -= 560 * dt;
+          if (vs.waveY < -80) {
+            vs.waveActive = false;
+          }
+        }
+        if (vs.warningTimer > 0) {
+          vs.warningTimer -= dt;
+          if (vs.warningTimer <= 0) {
+            vs.warningTimer = 0;
+            vs.waveActive = true;
+            vs.waveY = CFG.HEIGHT + 20;
+            vs.timer = lvlCfg.ventSurgeInterval;
+
+            // Drain -10 Battery (A first, then B) and nudge depth line up
+            let drain = lvlCfg.ventSurgeBatteryDrain || 10;
+            const bats = gameState.batteries;
+            if (bats.a > 0) {
+              const taken = Math.min(bats.a, drain);
+              bats.a = clampBattery(bats.a - taken);
+              drain -= taken;
+            }
+            if (drain > 0 && bats.b > 0) {
+              bats.b = clampBattery(bats.b - drain);
+            }
+            gameState.depthPressure = Math.min(
+              100,
+              gameState.depthPressure + (lvlCfg.ventSurgeDepthNudge || 10)
+            );
+            spawnPopup(RIG.x, RIG.y + RIG.outerRadius + 24, `-${lvlCfg.ventSurgeBatteryDrain || 10} BAT`, CFG.COLORS.negAmber);
+            playTone(190, 0.34, "sawtooth", 0.06);
+          }
+        } else {
+          vs.timer -= dt;
+          if (vs.timer <= 0) {
+            vs.warningTimer = vs.warnDuration;
+            playTone(320, 0.16, "triangle", 0.045);
           }
         }
       }
@@ -1487,6 +1543,44 @@
     ctx.restore();
   }
 
+  function drawVentSurge() {
+    const lvlCfg = gameState.currentLevelConfig || CFG.LEVELS[0];
+    if (!lvlCfg.ventSurgeInterval) return;
+
+    const vs = gameState.ventSurge;
+    // Horizontal dashed warning band 1.2s before impact
+    if (vs.warningTimer > 0 && gameState.state === STATES.PLAY) {
+      const pulse = 0.55 + 0.45 * Math.sin(gameState.totalTime * 14);
+      const bandY = CFG.HEIGHT - 120;
+      ctx.save();
+      ctx.fillStyle = `rgba(44, 246, 232, ${0.08 * pulse})`;
+      ctx.fillRect(0, bandY - 22, CFG.WIDTH, 44);
+      ctx.strokeStyle = `rgba(255, 193, 120, ${0.9 * pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([16, 12]);
+      ctx.beginPath();
+      ctx.moveTo(0, bandY - 22);
+      ctx.lineTo(CFG.WIDTH, bandY - 22);
+      ctx.moveTo(0, bandY + 22);
+      ctx.lineTo(CFG.WIDTH, bandY + 22);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Rising thermal pressure wave
+    if (vs.waveActive) {
+      ctx.save();
+      const grad = ctx.createLinearGradient(0, vs.waveY - 60, 0, vs.waveY + 80);
+      grad.addColorStop(0, "rgba(44, 246, 232, 0)");
+      grad.addColorStop(0.5, "rgba(44, 246, 232, 0.34)");
+      grad.addColorStop(1, "rgba(245, 166, 35, 0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, vs.waveY - 60, CFG.WIDTH, 140);
+      ctx.restore();
+    }
+  }
+
   function render() {
     ctx.clearRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
     ctx.save();
@@ -1496,6 +1590,7 @@
     }
     drawTrenchLayers();
     drawVents();
+    drawVentSurge();
     drawDepthGradient();
     drawBallastCables();
     drawTwoNodeRig();
