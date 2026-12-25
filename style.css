@@ -264,6 +264,34 @@ body {
   color: #ff6b85;
 }
 
+/* 3-Second Fading Bottom Hint Strip */
+.hint-strip {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%) translateY(8px);
+  padding: 8px 20px;
+  border-radius: 999px;
+  background: rgba(4, 18, 30, 0.72);
+  border: 1px solid rgba(44, 246, 232, 0.3);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+  z-index: 12;
+}
+
+.hint-strip.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
 /* Center Overlay */
 .overlay {
   position: absolute;

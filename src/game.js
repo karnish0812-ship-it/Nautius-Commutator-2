@@ -20,6 +20,7 @@
     batBVal: document.getElementById("bat-b-val"),
     batAFill: document.getElementById("bat-a-fill"),
     batBFill: document.getElementById("bat-b-fill"),
+    hintStrip: document.getElementById("hint-strip"),
     btnMute: document.getElementById("btn-mute"),
     btnRestart: document.getElementById("btn-restart"),
     overlay: document.getElementById("overlay"),
@@ -51,7 +52,9 @@
     amberFlash: 0,
     pulseOffset: 0,
     interrupts: [],
-    levels: [],
+    levels: CFG.LEVELS.slice(),
+    currentLevelConfig: CFG.LEVELS[0],
+    hintTimer: 0,
     rig: {
       x: RIG.x,
       y: RIG.y,
@@ -219,11 +222,18 @@
     gameState.state = nextState;
 
     if (nextState === STATES.PLAY) {
+      const lvlCfg = getLevelConfig(gameState.level);
+      gameState.currentLevelConfig = lvlCfg;
       gameState.elapsed = 0;
-      gameState.dcFlow = CFG.FLOW.start;
+      gameState.dcFlow = lvlCfg.flowStart;
+      gameState.rig.spinSpeed = lvlCfg.spinSpeed;
+      gameState.hintTimer = lvlCfg.hintDuration;
       gameState.amberFlash = 0;
+      ui.hintStrip.textContent = lvlCfg.hintText;
+      ui.hintStrip.classList.add("visible");
       ui.overlay.classList.remove("visible");
     } else {
+      ui.hintStrip.classList.remove("visible");
       ui.overlay.classList.add("visible");
       if (nextState === STATES.MENU) {
         ui.overlayTag.textContent = "G1099";
@@ -249,9 +259,15 @@
     syncHUD();
   }
 
+  function getLevelConfig(levelNum) {
+    return CFG.LEVELS.find((l) => l.id === levelNum) || CFG.LEVELS[0];
+  }
+
   function restart() {
+    const lvlCfg = getLevelConfig(gameState.level);
+    gameState.currentLevelConfig = lvlCfg;
     gameState.elapsed = 0;
-    gameState.dcFlow = CFG.FLOW.start;
+    gameState.dcFlow = lvlCfg.flowStart;
     gameState.batteries.a = CFG.BATTERY.start;
     gameState.batteries.b = CFG.BATTERY.start;
     gameState.batteries.displayA = CFG.BATTERY.start;
@@ -260,6 +276,7 @@
     gameState.batteries.idleTimer = 0;
     gameState.amberFlash = 0;
     gameState.rig.angle = 0;
+    gameState.rig.spinSpeed = lvlCfg.spinSpeed;
     gameState.rig.brushPolarity = 0;
     gameState.rig.flipFlash = 0;
     sparkArcs.length = 0;
@@ -267,9 +284,11 @@
   }
 
   function syncHUD() {
+    const lvlCfg = gameState.currentLevelConfig || CFG.LEVELS[0];
+    const remaining = Math.max(0, lvlCfg.duration - gameState.elapsed);
     ui.hudLevel.textContent = `${gameState.level}`;
     ui.hudState.textContent = gameState.state;
-    ui.hudTime.textContent = gameState.elapsed.toFixed(1).padStart(4, "0");
+    ui.hudTime.textContent = `${remaining.toFixed(1).padStart(4, "0")}s`;
     ui.hudFlow.textContent = `${Math.round(gameState.dcFlow)}%`;
     ui.hudFlow.className = "hud-value " + (gameState.dcFlow >= 60 ? "cyan" : "copper");
 
@@ -340,8 +359,17 @@
     }
 
     if (gameState.state === STATES.PLAY && !gameState.paused) {
+      const lvlCfg = gameState.currentLevelConfig || CFG.LEVELS[0];
       gameState.elapsed += dt;
-      const rate = gameState.rig.aligned ? CFG.FLOW.gainRate : -CFG.FLOW.drainRate;
+
+      if (gameState.hintTimer > 0) {
+        gameState.hintTimer = Math.max(0, gameState.hintTimer - dt);
+        if (gameState.hintTimer <= 0) {
+          ui.hintStrip.classList.remove("visible");
+        }
+      }
+
+      const rate = gameState.rig.aligned ? lvlCfg.flowGainRate : -lvlCfg.flowDrainRate;
       gameState.dcFlow = Math.max(0, Math.min(100, gameState.dcFlow + rate * dt));
 
       // Passive trickle recharge when idle and not overheating
@@ -362,6 +390,9 @@
         spawnSparkArc(1);
         playTone(135, 0.42, "sawtooth", 0.08);
         setState(STATES.LOSE);
+      } else if (gameState.elapsed >= lvlCfg.duration) {
+        playTone(660, 0.28, "sine", 0.07);
+        setState(STATES.WIN);
       }
     }
 

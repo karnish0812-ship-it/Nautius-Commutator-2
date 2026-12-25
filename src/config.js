@@ -72,6 +72,24 @@
       lerpSpeed: 8.5,
     }),
 
+    // Level Definitions
+    LEVELS: Object.freeze([
+      Object.freeze({
+        id: 1,
+        name: "Guided Starter",
+        duration: 40,
+        nodes: 2,
+        spinSpeed: 0.72,
+        depthGradient: 0,
+        dashPenaltyEnabled: false,
+        flowStart: 60,
+        flowGainRate: 18,
+        flowDrainRate: 12,
+        hintText: "A/D or Click Flip · Match Arcs · Keep DC High",
+        hintDuration: 3.0,
+      }),
+    ]),
+
     PARTICLE_COUNT: 52,
     MARINE_SNOW_COUNT: 42,
   });
