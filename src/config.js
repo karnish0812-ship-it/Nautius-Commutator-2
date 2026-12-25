@@ -1,6 +1,16 @@
 (function () {
   "use strict";
 
+  /*
+   * BALANCE NOTES (G1099: Nautilus Commutator)
+   * - MAX_DT (0.05s): Caps frame delta to keep physics stable across tab switches.
+   * - Level 1 (40s): 2-node calm starter, no depth rise, no dash penalty.
+   * - Level 2 (50s): Introduces rising depth gradient + S ballast venting.
+   * - Level 3 (60s): 3-node rig + Arc Flash node locks (14s) + Final Surge (last 20s).
+   * - Level 4 (70s): 4-node array + Vent Surges (15s) + rotor reversals (10s).
+   * - Level 5 (75s): Abyssal Overdrive with oscillating speed & staggered hazards.
+   * - Tweak flowGainRate / flowDrainRate per level to adjust forgivingness.
+   */
   window.CONFIG = Object.freeze({
     TITLE: "G1099: Nautilus Commutator",
     WIDTH: 1280,

@@ -505,6 +505,13 @@
 
   function setState(nextState) {
     if (!STATES[nextState]) return;
+    // Prevent double-triggering WIN/LOSE in the same frame
+    if (
+      (gameState.state === STATES.WIN || gameState.state === STATES.LOSE) &&
+      (nextState === STATES.WIN || nextState === STATES.LOSE)
+    ) {
+      return;
+    }
     gameState.state = nextState;
 
     if (nextState === STATES.PLAY) {
@@ -602,6 +609,7 @@
     gameState.pistons.active = false;
     gameState.loseReason = "FLOW LOST";
     gameState.finalSurge = false;
+    alarmCooldown = 0;
     gameState.reversal.timer = lvlCfg.reversalInterval || 0;
     gameState.reversal.warningTimer = 0;
     gameState.reversal.warnDuration = lvlCfg.reversalWarnDuration || 1.0;
@@ -2238,8 +2246,17 @@
     ctx.restore();
   }
 
-  // Main loop with clamped dt <= 0.05s
+  // Main loop with clamped dt <= 0.05s & tab-switch guard
   let lastTime = performance.now();
+  let rafId = null;
+
+  document.addEventListener("visibilitychange", () => {
+    lastTime = performance.now();
+    if (document.hidden && humGain && audioCtx) {
+      humGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+    }
+  });
+
   function frame(now) {
     const rawDt = (now - lastTime) / 1000;
     lastTime = now;
@@ -2247,10 +2264,11 @@
 
     update(dt);
     render();
-    requestAnimationFrame(frame);
+    rafId = requestAnimationFrame(frame);
   }
 
   initParticles();
   setState(STATES.MENU);
-  requestAnimationFrame(frame);
+  if (rafId !== null) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(frame);
 })();
