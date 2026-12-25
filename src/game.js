@@ -56,6 +56,9 @@
       timer: 0,
       cooldown: 0,
       intensity: 0,
+      invulnTimer: 0,
+      lowPowerFlash: 0,
+      afterimages: [],
     },
     interrupts: [],
     levels: CFG.LEVELS.slice(),
@@ -205,22 +208,49 @@
     if (gameState.state !== STATES.PLAY || gameState.paused) return;
     if (gameState.dash.cooldown > 0 || gameState.dash.active) return;
 
-    const lvlCfg = gameState.currentLevelConfig || CFG.LEVELS[0];
+    const bats = gameState.batteries;
+    // Block dash activation when both batteries are empty
+    if (bats.a <= 0 && bats.b <= 0) {
+      gameState.dash.lowPowerFlash = 1.1;
+      playTone(170, 0.14, "square", 0.05);
+      return;
+    }
+
+    // Drain Battery A first, then Battery B
+    let remaining = CFG.DASH.batteryCost;
+    if (bats.a > 0) {
+      const taken = Math.min(bats.a, remaining);
+      bats.a = clampBattery(bats.a - taken);
+      remaining -= taken;
+    }
+    if (remaining > 0 && bats.b > 0) {
+      bats.b = clampBattery(bats.b - remaining);
+    }
+
+    // Record afterimage trail snapshots before snapping brush contacts
+    for (let i = 0; i < 3; i++) {
+      gameState.dash.afterimages.push({
+        polarity: gameState.rig.brushPolarity,
+        angle: gameState.rig.angle - i * 0.18,
+        life: 1 - i * 0.18,
+      });
+    }
+
+    // Snap brush contacts across nodes
+    gameState.rig.brushPolarity = gameState.rig.brushPolarity === 0 ? 1 : 0;
+    gameState.rig.flipFlash = 1;
+
     gameState.dash.active = true;
     gameState.dash.timer = CFG.DASH.duration;
     gameState.dash.cooldown = CFG.DASH.cooldown;
+    gameState.dash.invulnTimer = CFG.DASH.duration;
     gameState.dash.intensity = 1;
-    gameState.batteries.idleTimer = 0;
-
-    if (lvlCfg.dashPenaltyEnabled) {
-      gameState.batteries.a = clampBattery(gameState.batteries.a - CFG.DASH.batteryCost);
-      gameState.batteries.b = clampBattery(gameState.batteries.b - CFG.DASH.batteryCost);
-    }
+    bats.idleTimer = 0;
 
     gameState.dcFlow = Math.min(100, gameState.dcFlow + CFG.DASH.flowBoost);
     spawnSparkArc(-1);
     spawnSparkArc(1);
-    playTone(340, 0.16, "sawtooth", 0.05);
+    playTone(380, 0.16, "sawtooth", 0.055);
   }
 
   function flipPolarity(dir = 1) {
@@ -308,6 +338,9 @@
     gameState.dash.timer = 0;
     gameState.dash.cooldown = 0;
     gameState.dash.intensity = 0;
+    gameState.dash.invulnTimer = 0;
+    gameState.dash.lowPowerFlash = 0;
+    gameState.dash.afterimages.length = 0;
     gameState.rig.angle = 0;
     gameState.rig.spinSpeed = lvlCfg.spinSpeed;
     gameState.rig.brushPolarity = 0;
@@ -385,6 +418,18 @@
     if (gameState.dash.cooldown > 0) {
       gameState.dash.cooldown = Math.max(0, gameState.dash.cooldown - dt);
     }
+    if (gameState.dash.invulnTimer > 0) {
+      gameState.dash.invulnTimer = Math.max(0, gameState.dash.invulnTimer - dt);
+    }
+    if (gameState.dash.lowPowerFlash > 0) {
+      gameState.dash.lowPowerFlash = Math.max(0, gameState.dash.lowPowerFlash - dt * 1.8);
+    }
+    for (let i = gameState.dash.afterimages.length - 1; i >= 0; i--) {
+      gameState.dash.afterimages[i].life -= dt * 3.0;
+      if (gameState.dash.afterimages[i].life <= 0) {
+        gameState.dash.afterimages.splice(i, 1);
+      }
+    }
     if (gameState.dash.active) {
       gameState.dash.timer -= dt;
       if (gameState.dash.timer <= 0) {
@@ -425,7 +470,8 @@
         }
       }
 
-      const rate = gameState.rig.aligned ? lvlCfg.flowGainRate : -lvlCfg.flowDrainRate;
+      const isInvuln = gameState.dash.invulnTimer > 0;
+      const rate = gameState.rig.aligned ? lvlCfg.flowGainRate : (isInvuln ? 0 : -lvlCfg.flowDrainRate);
       gameState.dcFlow = Math.max(0, Math.min(100, gameState.dcFlow + rate * dt));
 
       // Passive trickle recharge when idle and not overheating
@@ -946,17 +992,64 @@
   }
 
   function drawDashWave() {
-    if (gameState.dash.intensity <= 0.02) return;
-    const k = gameState.dash.intensity;
-    ctx.save();
-    ctx.strokeStyle = `rgba(44, 246, 232, ${0.45 * k})`;
-    ctx.lineWidth = 4 * k;
-    ctx.shadowColor = CFG.COLORS.posGlow;
-    ctx.shadowBlur = 18;
-    ctx.beginPath();
-    ctx.arc(RIG.x, RIG.y, RIG.outerRadius + 28 + (1 - k) * 44, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    // Afterimage trail from snapped brush contacts
+    for (const img of gameState.dash.afterimages) {
+      const a = Math.max(0, img.life * 0.35);
+      const lc = img.polarity === 0 ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+      const rc = img.polarity === 0 ? CFG.COLORS.negAmber : CFG.COLORS.posCyan;
+      ctx.save();
+      ctx.translate(RIG.x, RIG.y);
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = lc;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, RIG.outerRadius + 22, Math.PI * 0.82, Math.PI * 1.18);
+      ctx.stroke();
+      ctx.strokeStyle = rc;
+      ctx.beginPath();
+      ctx.arc(0, 0, RIG.outerRadius + 22, -Math.PI * 0.18, Math.PI * 0.18);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (gameState.dash.intensity > 0.02) {
+      const k = gameState.dash.intensity;
+      ctx.save();
+      ctx.strokeStyle = `rgba(44, 246, 232, ${0.48 * k})`;
+      ctx.lineWidth = 4 * k;
+      ctx.shadowColor = CFG.COLORS.posGlow;
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.arc(RIG.x, RIG.y, RIG.outerRadius + 28 + (1 - k) * 44, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // LOW POWER badge flashed near the rig when dash is blocked
+    if (gameState.dash.lowPowerFlash > 0) {
+      const alpha = Math.min(1, gameState.dash.lowPowerFlash);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const bw = 128;
+      const bh = 28;
+      const bx = RIG.x - bw / 2;
+      const by = RIG.y - RIG.outerRadius - 44;
+      ctx.fillStyle = "rgba(40, 10, 18, 0.82)";
+      ctx.strokeStyle = CFG.COLORS.danger;
+      ctx.lineWidth = 1.8;
+      ctx.shadowColor = CFG.COLORS.danger;
+      ctx.shadowBlur = 14;
+      roundRect(ctx, bx, by, bw, bh, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#ff859d";
+      ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("LOW POWER", RIG.x, by + bh / 2 + 0.5);
+      ctx.restore();
+    }
   }
 
   function render() {
