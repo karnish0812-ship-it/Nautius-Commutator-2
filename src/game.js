@@ -657,7 +657,12 @@
     const targetIntensity = gameState.dash.active ? 1 : 0;
     gameState.dash.intensity += (targetIntensity - gameState.dash.intensity) * Math.min(1, dt * 12);
 
+    const lvlForSpin = gameState.currentLevelConfig || CFG.LEVELS[0];
+    const oscFactor = lvlForSpin.oscillateSpeed
+      ? 1 + 0.32 * Math.sin(gameState.totalTime * 1.4)
+      : 1;
     const spinMult = (gameState.state === STATES.PLAY ? 1.0 : 0.45) *
+      oscFactor *
       (1 + gameState.dash.intensity * (CFG.DASH.spinMultiplier - 1));
     gameState.rig.angle = (gameState.rig.angle + gameState.rig.spinSpeed * spinMult * gameState.reversal.dir * dt) % (Math.PI * 2);
     if (gameState.rig.flipFlash > 0) {
