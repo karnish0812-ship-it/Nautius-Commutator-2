@@ -131,6 +131,8 @@
   const sparkArcs = [];
   const burstParticles = [];
   const floatingPopups = [];
+  const capacitorOrbs = [];
+  let orbSpawnTimer = 4.5;
   let audioCtx = null;
   let humOsc = null;
   let humGain = null;
@@ -217,6 +219,35 @@
         decay: 2.2 + Math.random() * 1.4,
       });
     }
+  }
+
+  function spawnCapacitorOrb() {
+    const fromLeft = Math.random() < 0.5;
+    capacitorOrbs.push({
+      x: fromLeft ? -24 : CFG.WIDTH + 24,
+      y: 165 + Math.random() * 340,
+      vx: (fromLeft ? 1 : -1) * (58 + Math.random() * 38),
+      r: 14,
+      phase: Math.random() * Math.PI * 2,
+      life: 1,
+    });
+  }
+
+  function collectOrb(orb) {
+    const bats = gameState.batteries;
+    let grant = 18;
+    if (bats.a < 100) {
+      const addA = Math.min(100 - bats.a, grant);
+      bats.a = clampBattery(bats.a + addA);
+      grant -= addA;
+    }
+    if (grant > 0 && bats.b < 100) {
+      bats.b = clampBattery(bats.b + grant);
+    }
+    gameState.dcFlow = Math.min(100, gameState.dcFlow + 8);
+    spawnBurst(orb.x, orb.y, CFG.COLORS.posCyan, 14);
+    spawnPopup(orb.x, orb.y - 16, "+18 BAT  +8 DC", CFG.COLORS.posCyan);
+    playTone(780, 0.14, "sine", 0.06);
   }
 
   function spawnPopup(x, y, text, color) {
@@ -492,6 +523,8 @@
     sparkArcs.length = 0;
     burstParticles.length = 0;
     floatingPopups.length = 0;
+    capacitorOrbs.length = 0;
+    orbSpawnTimer = 4.5;
     setState(STATES.PLAY);
   }
 
@@ -541,6 +574,20 @@
     }
     const rect = canvas.getBoundingClientRect();
     const clickX = ((e.clientX - rect.left) / rect.width) * CFG.WIDTH;
+    const clickY = ((e.clientY - rect.top) / rect.height) * CFG.HEIGHT;
+
+    // Collect drifting capacitor orb if clicked
+    for (let i = capacitorOrbs.length - 1; i >= 0; i--) {
+      const orb = capacitorOrbs[i];
+      const dx = clickX - orb.x;
+      const dy = clickY - orb.y;
+      if (dx * dx + dy * dy <= (orb.r + 16) * (orb.r + 16)) {
+        collectOrb(orb);
+        capacitorOrbs.splice(i, 1);
+        return;
+      }
+    }
+
     flipPolarity(clickX < RIG.x ? -1 : 1);
   });
 
@@ -788,6 +835,23 @@
       fp.y += fp.vy * dt;
       fp.life -= fp.decay * dt;
       if (fp.life <= 0) floatingPopups.splice(i, 1);
+    }
+
+    // Collectible capacitor orbs
+    if (gameState.state === STATES.PLAY && !gameState.paused) {
+      orbSpawnTimer -= dt;
+      if (orbSpawnTimer <= 0 && capacitorOrbs.length < 2) {
+        spawnCapacitorOrb();
+        orbSpawnTimer = 7.5 + Math.random() * 4;
+      }
+      for (let i = capacitorOrbs.length - 1; i >= 0; i--) {
+        const orb = capacitorOrbs[i];
+        orb.x += orb.vx * dt;
+        orb.y += Math.sin(gameState.totalTime * 2.4 + orb.phase) * 22 * dt;
+        if (orb.x < -50 || orb.x > CFG.WIDTH + 50) {
+          capacitorOrbs.splice(i, 1);
+        }
+      }
     }
 
     // Electric hum & depth alarm audio update
@@ -1844,6 +1908,39 @@
     }
   }
 
+  function drawCapacitorOrbs() {
+    for (const orb of capacitorOrbs) {
+      const pulse = 0.78 + 0.22 * Math.sin(gameState.totalTime * 5 + orb.phase);
+      ctx.save();
+      ctx.translate(orb.x, orb.y);
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, orb.r * 2.2);
+      glow.addColorStop(0, `rgba(44, 246, 232, ${0.42 * pulse})`);
+      glow.addColorStop(1, "rgba(44, 246, 232, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, orb.r * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#e6ffff";
+      ctx.strokeStyle = CFG.COLORS.posCyan;
+      ctx.lineWidth = 2.5;
+      ctx.shadowColor = CFG.COLORS.posGlow;
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.arc(0, 0, orb.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#04202c";
+      ctx.font = "800 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("⚡", 0, 1);
+      ctx.restore();
+    }
+  }
+
   function render() {
     ctx.clearRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
     ctx.save();
@@ -1859,6 +1956,7 @@
     drawTwoNodeRig();
     drawRotorNeedle();
     drawDashWave();
+    drawCapacitorOrbs();
     drawDCFlowGauge();
     drawSparkArcs();
     drawBurstAndPopups();
