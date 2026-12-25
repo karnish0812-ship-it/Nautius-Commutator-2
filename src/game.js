@@ -38,6 +38,8 @@
     elapsed: 0,
     totalTime: 0,
     depth: CFG.BASE_DEPTH_METERS,
+    depthPressure: 0,
+    venting: false,
     dcFlow: CFG.FLOW.start,
     batteries: {
       a: CFG.BATTERY.start,
@@ -304,7 +306,7 @@
         ui.overlayTag.textContent = "SECTOR CLEAR";
         ui.overlayTitle.textContent = "DC FLOW LOCKED";
         ui.overlaySub.textContent = `Time ${gameState.elapsed.toFixed(1)}s`;
-        ui.btnPlay.textContent = "PLAY AGAIN";
+        ui.btnPlay.textContent = gameState.level < CFG.LEVELS.length ? "NEXT LEVEL" : "PLAY AGAIN";
         ui.overlayHint.textContent = "Press R for instant restart";
       } else if (nextState === STATES.LOSE) {
         ui.overlayTag.textContent = "ARC FAULT";
@@ -326,6 +328,8 @@
     const lvlCfg = getLevelConfig(gameState.level);
     gameState.currentLevelConfig = lvlCfg;
     gameState.elapsed = 0;
+    gameState.depthPressure = 0;
+    gameState.venting = false;
     gameState.dcFlow = lvlCfg.flowStart;
     gameState.batteries.a = CFG.BATTERY.start;
     gameState.batteries.b = CFG.BATTERY.start;
@@ -374,7 +378,12 @@
   }
 
   // Input listeners
-  ui.btnPlay.addEventListener("click", () => restart());
+  ui.btnPlay.addEventListener("click", () => {
+    if (gameState.state === STATES.WIN && gameState.level < CFG.LEVELS.length) {
+      gameState.level += 1;
+    }
+    restart();
+  });
   ui.btnRestart.addEventListener("click", () => restart());
   ui.btnMute.addEventListener("click", () => toggleMute());
 
@@ -394,6 +403,9 @@
   });
 
   window.addEventListener("keydown", (e) => {
+    if (e.code === "KeyS" || e.code === "ArrowDown") {
+      gameState.venting = true;
+    }
     if (e.repeat) return;
     if (e.code === "KeyR") {
       restart();
@@ -408,6 +420,12 @@
     } else if (e.code === "Enter" && gameState.state !== STATES.PLAY) {
       e.preventDefault();
       restart();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "KeyS" || e.code === "ArrowDown") {
+      gameState.venting = false;
     }
   });
 
@@ -487,7 +505,16 @@
         gameState.pulseOffset = (gameState.pulseOffset + dt * speedBoost * (1.1 + gameState.dcFlow * 0.012)) % 1;
       }
 
-      if (gameState.dcFlow <= 0) {
+      // Crushing depth gradient & ballast vent (Level 2+)
+      if (lvlCfg.depthGradient > 0) {
+        gameState.depthPressure = Math.min(100, gameState.depthPressure + lvlCfg.depthRiseRate * dt);
+        if (gameState.venting && gameState.dcFlow > 1) {
+          gameState.dcFlow = Math.max(0, gameState.dcFlow - lvlCfg.ventFlowCost * dt);
+          gameState.depthPressure = Math.max(0, gameState.depthPressure - lvlCfg.ventPushRate * dt);
+        }
+      }
+
+      if (gameState.dcFlow <= 0 || (lvlCfg.depthGradient > 0 && gameState.depthPressure >= 100)) {
         gameState.amberFlash = 1;
         spawnSparkArc(-1);
         spawnSparkArc(1);
@@ -1052,10 +1079,61 @@
     }
   }
 
+  function drawDepthGradient() {
+    const lvlCfg = gameState.currentLevelConfig || CFG.LEVELS[0];
+    if (!lvlCfg.depthGradient || gameState.depthPressure <= 0.1) return;
+
+    const p = Math.max(0, Math.min(1, gameState.depthPressure / 100));
+    const lineY = CFG.HEIGHT - p * (CFG.HEIGHT - 96);
+    const isWarn = gameState.depthPressure >= (lvlCfg.warningThreshold || 65);
+    const pulse = 0.65 + 0.35 * Math.sin(gameState.totalTime * 6.5);
+
+    ctx.save();
+    // Rising abyssal pressure wash
+    const wash = ctx.createLinearGradient(0, lineY, 0, CFG.HEIGHT);
+    if (isWarn) {
+      wash.addColorStop(0, `rgba(245, 166, 35, ${0.22 * pulse})`);
+      wash.addColorStop(0.28, "rgba(245, 166, 35, 0.08)");
+    } else {
+      wash.addColorStop(0, "rgba(44, 246, 232, 0.16)");
+      wash.addColorStop(0.28, "rgba(44, 246, 232, 0.04)");
+    }
+    wash.addColorStop(1, "rgba(2, 8, 16, 0.32)");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, lineY, CFG.WIDTH, CFG.HEIGHT - lineY);
+
+    // Threshold line
+    ctx.strokeStyle = isWarn
+      ? `rgba(245, 166, 35, ${0.85 * pulse})`
+      : "rgba(44, 246, 232, 0.55)";
+    ctx.lineWidth = isWarn ? 3 : 2;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.moveTo(0, lineY);
+    ctx.lineTo(CFG.WIDTH, lineY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Amber chevrons telegraphing pressure > 65%
+    if (isWarn) {
+      ctx.strokeStyle = `rgba(255, 193, 120, ${0.9 * pulse})`;
+      ctx.lineWidth = 2.5;
+      for (let x = 140; x <= CFG.WIDTH - 140; x += 200) {
+        ctx.beginPath();
+        ctx.moveTo(x - 12, lineY + 14);
+        ctx.lineTo(x, lineY + 4);
+        ctx.lineTo(x + 12, lineY + 14);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
     drawTrenchLayers();
     drawVents();
+    drawDepthGradient();
     drawBallastCables();
     drawTwoNodeRig();
     drawDashWave();
