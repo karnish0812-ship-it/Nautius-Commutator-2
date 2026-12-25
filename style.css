@@ -108,6 +108,22 @@ body {
   border-color: rgba(240, 138, 60, 0.34);
 }
 
+.hud-surge {
+  border-color: rgba(245, 166, 35, 0.72);
+  background: rgba(54, 24, 6, 0.72);
+  box-shadow: 0 0 16px rgba(245, 166, 35, 0.35);
+  animation: surgePulse 0.9s ease-in-out infinite alternate;
+}
+
+.hidden {
+  display: none !important;
+}
+
+@keyframes surgePulse {
+  from { opacity: 0.72; }
+  to { opacity: 1; }
+}
+
 .hud-label {
   font-size: 10px;
   font-weight: 700;

@@ -13,6 +13,7 @@
     hudState: document.getElementById("hud-state"),
     hudDot: document.getElementById("hud-dot"),
     hudTime: document.getElementById("hud-time"),
+    hudSurge: document.getElementById("hud-surge"),
     hudFlow: document.getElementById("hud-flow"),
     batARow: document.getElementById("battery-row-a"),
     batBRow: document.getElementById("battery-row-b"),
@@ -84,6 +85,7 @@
       active: false,
     },
     loseReason: "FLOW LOST",
+    finalSurge: false,
     reversal: {
       timer: 0,
       warningTimer: 0,
@@ -599,6 +601,7 @@
     gameState.pistons.extension = 0;
     gameState.pistons.active = false;
     gameState.loseReason = "FLOW LOST";
+    gameState.finalSurge = false;
     gameState.reversal.timer = lvlCfg.reversalInterval || 0;
     gameState.reversal.warningTimer = 0;
     gameState.reversal.warnDuration = lvlCfg.reversalWarnDuration || 1.0;
@@ -622,6 +625,9 @@
     ui.hudLevel.textContent = `${gameState.level}`;
     ui.hudState.textContent = gameState.state;
     ui.hudTime.textContent = `${remaining.toFixed(1).padStart(4, "0")}s`;
+    if (ui.hudSurge) {
+      ui.hudSurge.classList.toggle("hidden", !gameState.finalSurge);
+    }
     ui.hudFlow.textContent = `${Math.round(gameState.dcFlow)}%`;
     ui.hudFlow.className = "hud-value " + (gameState.dcFlow >= 60 ? "cyan" : "copper");
 
@@ -736,11 +742,19 @@
     gameState.dash.intensity += (targetIntensity - gameState.dash.intensity) * Math.min(1, dt * 12);
 
     const lvlForSpin = gameState.currentLevelConfig || CFG.LEVELS[0];
+    const remainingForSurge = Math.max(0, lvlForSpin.duration - gameState.elapsed);
+    gameState.finalSurge =
+      gameState.state === STATES.PLAY &&
+      gameState.level >= 3 &&
+      remainingForSurge <= 20;
+
     const oscFactor = lvlForSpin.oscillateSpeed
       ? 1 + 0.32 * Math.sin(gameState.totalTime * 1.4)
       : 1;
+    const surgeBoost = gameState.finalSurge ? 1.2 : 1.0;
     const spinMult = (gameState.state === STATES.PLAY ? 1.0 : 0.45) *
       oscFactor *
+      surgeBoost *
       (1 + gameState.dash.intensity * (CFG.DASH.spinMultiplier - 1));
     gameState.rig.angle = (gameState.rig.angle + gameState.rig.spinSpeed * spinMult * gameState.reversal.dir * dt) % (Math.PI * 2);
     if (gameState.rig.flipFlash > 0) {
@@ -1021,14 +1035,14 @@
     }
     if (alarmCooldown > 0) alarmCooldown -= dt;
     const activeLvl = gameState.currentLevelConfig || CFG.LEVELS[0];
+    // Tense sonar-style tick only when DC Flow < 30 or depth > 80%
     if (
       gameState.state === STATES.PLAY &&
-      activeLvl.depthGradient > 0 &&
-      gameState.depthPressure >= (activeLvl.warningThreshold || 65) &&
+      (gameState.dcFlow < 30 || (activeLvl.depthGradient > 0 && gameState.depthPressure > 80)) &&
       alarmCooldown <= 0
     ) {
-      playTone(420, 0.11, "sine", 0.035);
-      alarmCooldown = 1.25;
+      playTone(880, 0.08, "sine", 0.04);
+      alarmCooldown = gameState.finalSurge ? 0.65 : 1.1;
     }
 
     for (let i = 0; i < ventParticles.length; i++) {
