@@ -77,6 +77,12 @@
       waveActive: false,
       waveY: CFG.HEIGHT,
     },
+    reversal: {
+      timer: 0,
+      warningTimer: 0,
+      warnDuration: 1.0,
+      dir: 1,
+    },
     interrupts: [],
     levels: CFG.LEVELS.slice(),
     currentLevelConfig: CFG.LEVELS[0],
@@ -475,6 +481,10 @@
     gameState.ventSurge.warnDuration = lvlCfg.ventSurgeWarnDuration || 1.2;
     gameState.ventSurge.waveActive = false;
     gameState.ventSurge.waveY = CFG.HEIGHT;
+    gameState.reversal.timer = lvlCfg.reversalInterval || 0;
+    gameState.reversal.warningTimer = 0;
+    gameState.reversal.warnDuration = lvlCfg.reversalWarnDuration || 1.0;
+    gameState.reversal.dir = 1;
     gameState.rig.angle = 0;
     gameState.rig.spinSpeed = lvlCfg.spinSpeed;
     gameState.rig.brushPolarity = 0;
@@ -592,7 +602,7 @@
 
     const spinMult = (gameState.state === STATES.PLAY ? 1.0 : 0.45) *
       (1 + gameState.dash.intensity * (CFG.DASH.spinMultiplier - 1));
-    gameState.rig.angle = (gameState.rig.angle + gameState.rig.spinSpeed * spinMult * dt) % (Math.PI * 2);
+    gameState.rig.angle = (gameState.rig.angle + gameState.rig.spinSpeed * spinMult * gameState.reversal.dir * dt) % (Math.PI * 2);
     if (gameState.rig.flipFlash > 0) {
       gameState.rig.flipFlash = Math.max(0, gameState.rig.flipFlash - dt * 3.8);
     }
@@ -701,6 +711,27 @@
           if (vs.timer <= 0) {
             vs.warningTimer = vs.warnDuration;
             playTone(320, 0.16, "triangle", 0.045);
+          }
+        }
+      }
+
+      // Rotor direction reversal with 1.0s radial warning tick (Level 4+)
+      if (lvlCfg.reversalInterval > 0) {
+        const rev = gameState.reversal;
+        if (rev.warningTimer > 0) {
+          rev.warningTimer -= dt;
+          if (rev.warningTimer <= 0) {
+            rev.warningTimer = 0;
+            rev.dir = -rev.dir;
+            rev.timer = lvlCfg.reversalInterval;
+            spawnBurst(RIG.x, RIG.y, CFG.COLORS.copperHot, 10);
+            playTone(480, 0.12, "triangle", 0.05);
+          }
+        } else {
+          rev.timer -= dt;
+          if (rev.timer <= 0) {
+            rev.warningTimer = rev.warnDuration;
+            playTone(620, 0.07, "sine", 0.04);
           }
         }
       }
@@ -934,6 +965,10 @@
 
   function drawTwoNodeRig() {
     const lvlCfg = gameState.currentLevelConfig || CFG.LEVELS[0];
+    if (lvlCfg.nodes >= 4) {
+      drawFourNodeRig();
+      return;
+    }
     if (lvlCfg.nodes >= 3) {
       drawThreeNodeRig();
       return;
@@ -1032,6 +1067,120 @@
     drawBrushContact(-RIG.brushOffset, leftColor, -1, flipFlash);
     drawBrushContact(RIG.brushOffset, rightColor, 1, flipFlash);
 
+    ctx.restore();
+  }
+
+  function drawFourNodeRig() {
+    const { x, y, angle, brushPolarity, aligned, flipFlash } = gameState.rig;
+    const leftColor = brushPolarity === 0 ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+    const rightColor = brushPolarity === 0 ? CFG.COLORS.negAmber : CFG.COLORS.posCyan;
+    const nodeColors = [
+      { color: CFG.COLORS.posCyan, glow: CFG.COLORS.posGlow },
+      { color: CFG.COLORS.negAmber, glow: CFG.COLORS.negGlow },
+      { color: CFG.COLORS.posCyan, glow: CFG.COLORS.posGlow },
+      { color: CFG.COLORS.negAmber, glow: CFG.COLORS.negGlow },
+    ];
+    const step = Math.PI / 2;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Subtle stator housing ring
+    ctx.strokeStyle = "rgba(223, 120, 48, 0.34)";
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.outerRadius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Radial warning tick 1.0s before direction reversal
+    if (gameState.reversal.warningTimer > 0) {
+      const pulse = 0.6 + 0.4 * Math.sin(gameState.totalTime * 18);
+      const frac = Math.max(0, gameState.reversal.warningTimer / gameState.reversal.warnDuration);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 193, 120, ${0.95 * pulse})`;
+      ctx.lineWidth = 4;
+      ctx.shadowColor = CFG.COLORS.negGlow;
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(0, 0, RIG.outerRadius + 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Spinning 4-node rotor spaced at 90° intervals
+    ctx.save();
+    ctx.rotate(angle);
+
+    // Diagonal ballast conduit cables linking opposite nodes
+    for (let d = 0; d < 2; d++) {
+      const a0 = d * step + Math.PI / 4;
+      const a1 = a0 + Math.PI;
+      const r = RIG.rotorRadius - 10;
+      ctx.strokeStyle = d === 0 ? "rgba(44, 246, 232, 0.35)" : "rgba(245, 166, 35, 0.35)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a0) * r, Math.sin(a0) * r);
+      ctx.lineTo(Math.cos(a1) * r, Math.sin(a1) * r);
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < 4; i++) {
+      const w = nodeColors[i];
+      const mid = i * step + Math.PI / 4;
+      const a0 = mid - step * 0.34;
+      const a1 = mid + step * 0.34;
+
+      ctx.strokeStyle = w.color;
+      ctx.lineWidth = 13;
+      ctx.lineCap = "round";
+      ctx.shadowColor = w.glow;
+      ctx.shadowBlur = 15;
+      ctx.beginPath();
+      ctx.arc(0, 0, RIG.rotorRadius, a0, a1);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      const nx = Math.cos(mid) * (RIG.rotorRadius - 10);
+      const ny = Math.sin(mid) * (RIG.rotorRadius - 10);
+      const isLocked = gameState.arcFlash.lockedNode === i;
+      ctx.fillStyle = isLocked ? CFG.COLORS.negAmber : w.color;
+      ctx.beginPath();
+      ctx.arc(nx, ny, isLocked ? 12 : 9, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isLocked && gameState.arcFlash.lockDuration > 0) {
+        const frac = Math.max(0, gameState.arcFlash.lockTimer / gameState.arcFlash.lockDuration);
+        ctx.save();
+        ctx.strokeStyle = CFG.COLORS.copperHot;
+        ctx.lineWidth = 3.5;
+        ctx.shadowColor = CFG.COLORS.negGlow;
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(nx, ny, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Center copper hub
+    const hub = ctx.createRadialGradient(0, 0, 4, 0, 0, RIG.hubRadius);
+    hub.addColorStop(0, "#fff0cc");
+    hub.addColorStop(0.5, CFG.COLORS.copperHot);
+    hub.addColorStop(1, CFG.COLORS.copperDark);
+    ctx.fillStyle = hub;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.hubRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = aligned ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.hubRadius * 0.52, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    drawBrushContact(-RIG.brushOffset, leftColor, -1, flipFlash);
+    drawBrushContact(RIG.brushOffset, rightColor, 1, flipFlash);
     ctx.restore();
   }
 
@@ -1142,6 +1291,120 @@
     drawBrushContact(-RIG.brushOffset, leftColor, -1, flipFlash);
     drawBrushContact(RIG.brushOffset, rightColor, 1, flipFlash);
 
+    ctx.restore();
+  }
+
+  function drawFourNodeRig() {
+    const { x, y, angle, brushPolarity, aligned, flipFlash } = gameState.rig;
+    const leftColor = brushPolarity === 0 ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+    const rightColor = brushPolarity === 0 ? CFG.COLORS.negAmber : CFG.COLORS.posCyan;
+    const nodeColors = [
+      { color: CFG.COLORS.posCyan, glow: CFG.COLORS.posGlow },
+      { color: CFG.COLORS.negAmber, glow: CFG.COLORS.negGlow },
+      { color: CFG.COLORS.posCyan, glow: CFG.COLORS.posGlow },
+      { color: CFG.COLORS.negAmber, glow: CFG.COLORS.negGlow },
+    ];
+    const step = Math.PI / 2;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Subtle stator housing ring
+    ctx.strokeStyle = "rgba(223, 120, 48, 0.34)";
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.outerRadius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Radial warning tick 1.0s before direction reversal
+    if (gameState.reversal.warningTimer > 0) {
+      const pulse = 0.6 + 0.4 * Math.sin(gameState.totalTime * 18);
+      const frac = Math.max(0, gameState.reversal.warningTimer / gameState.reversal.warnDuration);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 193, 120, ${0.95 * pulse})`;
+      ctx.lineWidth = 4;
+      ctx.shadowColor = CFG.COLORS.negGlow;
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(0, 0, RIG.outerRadius + 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Spinning 4-node rotor spaced at 90° intervals
+    ctx.save();
+    ctx.rotate(angle);
+
+    // Diagonal ballast conduit cables linking opposite nodes
+    for (let d = 0; d < 2; d++) {
+      const a0 = d * step + Math.PI / 4;
+      const a1 = a0 + Math.PI;
+      const r = RIG.rotorRadius - 10;
+      ctx.strokeStyle = d === 0 ? "rgba(44, 246, 232, 0.35)" : "rgba(245, 166, 35, 0.35)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a0) * r, Math.sin(a0) * r);
+      ctx.lineTo(Math.cos(a1) * r, Math.sin(a1) * r);
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < 4; i++) {
+      const w = nodeColors[i];
+      const mid = i * step + Math.PI / 4;
+      const a0 = mid - step * 0.34;
+      const a1 = mid + step * 0.34;
+
+      ctx.strokeStyle = w.color;
+      ctx.lineWidth = 13;
+      ctx.lineCap = "round";
+      ctx.shadowColor = w.glow;
+      ctx.shadowBlur = 15;
+      ctx.beginPath();
+      ctx.arc(0, 0, RIG.rotorRadius, a0, a1);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      const nx = Math.cos(mid) * (RIG.rotorRadius - 10);
+      const ny = Math.sin(mid) * (RIG.rotorRadius - 10);
+      const isLocked = gameState.arcFlash.lockedNode === i;
+      ctx.fillStyle = isLocked ? CFG.COLORS.negAmber : w.color;
+      ctx.beginPath();
+      ctx.arc(nx, ny, isLocked ? 12 : 9, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isLocked && gameState.arcFlash.lockDuration > 0) {
+        const frac = Math.max(0, gameState.arcFlash.lockTimer / gameState.arcFlash.lockDuration);
+        ctx.save();
+        ctx.strokeStyle = CFG.COLORS.copperHot;
+        ctx.lineWidth = 3.5;
+        ctx.shadowColor = CFG.COLORS.negGlow;
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(nx, ny, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Center copper hub
+    const hub = ctx.createRadialGradient(0, 0, 4, 0, 0, RIG.hubRadius);
+    hub.addColorStop(0, "#fff0cc");
+    hub.addColorStop(0.5, CFG.COLORS.copperHot);
+    hub.addColorStop(1, CFG.COLORS.copperDark);
+    ctx.fillStyle = hub;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.hubRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = aligned ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.hubRadius * 0.52, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    drawBrushContact(-RIG.brushOffset, leftColor, -1, flipFlash);
+    drawBrushContact(RIG.brushOffset, rightColor, 1, flipFlash);
     ctx.restore();
   }
 
