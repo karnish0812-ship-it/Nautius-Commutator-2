@@ -14,30 +14,26 @@
     <div id="hud" aria-label="Game HUD">
       <div class="hud-group hud-left">
         <div class="hud-pill">
-          <span class="hud-label">DEPTH</span>
-          <span class="hud-value cyan" id="hud-depth">3840m</span>
-        </div>
-        <div class="hud-pill">
-          <span class="hud-label">LVL</span>
+          <span class="hud-label">LEVEL</span>
           <span class="hud-value" id="hud-level">1</span>
         </div>
-      </div>
-
-      <div class="hud-group hud-center">
         <div class="hud-pill hud-pill-state">
           <span class="status-dot" id="hud-dot"></span>
           <span class="hud-value" id="hud-state">MENU</span>
         </div>
       </div>
 
+      <div class="hud-group hud-center">
+        <div class="hud-pill">
+          <span class="hud-label">TIMER</span>
+          <span class="hud-value" id="hud-time">00.0</span>
+        </div>
+      </div>
+
       <div class="hud-group hud-right">
         <div class="hud-pill">
-          <span class="hud-label">FLUX</span>
-          <span class="hud-value copper" id="hud-flux">0%</span>
-        </div>
-        <div class="hud-pill">
-          <span class="hud-label">TIME</span>
-          <span class="hud-value" id="hud-time">00.0</span>
+          <span class="hud-label">DC FLOW</span>
+          <span class="hud-value cyan" id="hud-flow">0%</span>
         </div>
         <button id="btn-restart" class="hud-pill hud-btn" type="button" title="Restart (R)">R</button>
       </div>

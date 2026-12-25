@@ -3,17 +3,17 @@
 
   const CFG = window.CONFIG;
   const STATES = CFG.STATES;
+  const RIG = CFG.RIG;
 
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
 
   const ui = {
-    hudDepth: document.getElementById("hud-depth"),
     hudLevel: document.getElementById("hud-level"),
     hudState: document.getElementById("hud-state"),
     hudDot: document.getElementById("hud-dot"),
-    hudFlux: document.getElementById("hud-flux"),
     hudTime: document.getElementById("hud-time"),
+    hudFlow: document.getElementById("hud-flow"),
     btnRestart: document.getElementById("btn-restart"),
     overlay: document.getElementById("overlay"),
     overlayTag: document.getElementById("overlay-tag"),
@@ -30,21 +30,23 @@
     elapsed: 0,
     totalTime: 0,
     depth: CFG.BASE_DEPTH_METERS,
-    flux: 0,
+    dcFlow: 0,
     paused: false,
     interrupts: [],
     levels: [],
+    rig: {
+      x: RIG.x,
+      y: RIG.y,
+      angle: 0,
+      spinSpeed: RIG.spinSpeed,
+      // brushPolarity: 0 -> left is cyan (+), right is amber (-)
+      // brushPolarity: 1 -> left is amber (-), right is cyan (+)
+      brushPolarity: 0,
+      aligned: true,
+      flipFlash: 0,
+      flipDir: 1,
+    },
     entities: {
-      rotors: CFG.ROTORS.map((r, i) => ({
-        id: i,
-        x: r.x,
-        y: r.y,
-        radius: r.radius,
-        speed: r.speed,
-        blades: r.blades,
-        angle: r.phase,
-        glow: 0.75,
-      })),
       vents: CFG.VENTS.map((v, i) => ({
         id: i,
         x: v.x,
@@ -52,11 +54,12 @@
         width: v.width,
         height: v.height,
         intensity: v.intensity,
-        pulseOffset: i * 1.9,
+        pulseOffset: i * 1.7,
       })),
     },
     setState,
     restart,
+    flipPolarity,
     triggerWin: () => setState(STATES.WIN),
     triggerLose: () => setState(STATES.LOSE),
     registerInterrupt(interrupt) {
@@ -68,9 +71,10 @@
 
   window.gameState = gameState;
 
-  // Ambient particles
+  // Ambient particles & flip spark arcs
   const ventParticles = [];
   const marineSnow = [];
+  const sparkArcs = [];
 
   function initParticles() {
     ventParticles.length = 0;
@@ -84,10 +88,10 @@
       marineSnow.push({
         x: Math.random() * CFG.WIDTH,
         y: Math.random() * CFG.HEIGHT,
-        r: 1 + Math.random() * 2.1,
-        vy: 12 + Math.random() * 24,
-        vx: (Math.random() - 0.5) * 10,
-        alpha: 0.14 + Math.random() * 0.3,
+        r: 1 + Math.random() * 2,
+        vy: 10 + Math.random() * 20,
+        vx: (Math.random() - 0.5) * 8,
+        alpha: 0.12 + Math.random() * 0.25,
       });
     }
   }
@@ -95,14 +99,61 @@
   function spawnVentParticle(vent, randomY) {
     return {
       ventId: vent.id,
-      x: vent.x + (Math.random() - 0.5) * vent.width * 0.55,
-      y: randomY ? Math.random() * CFG.HEIGHT : vent.y - 26,
-      r: 2 + Math.random() * 5,
-      vy: 48 + Math.random() * 92 * vent.intensity,
-      drift: (Math.random() - 0.5) * 28,
+      x: vent.x + (Math.random() - 0.5) * vent.width * 0.45,
+      y: randomY ? Math.random() * CFG.HEIGHT : vent.y - vent.height * 0.62,
+      r: 2 + Math.random() * 4.5,
+      vy: 42 + Math.random() * 76 * vent.intensity,
+      drift: (Math.random() - 0.5) * 20,
       life: randomY ? Math.random() : 1,
-      decay: 0.18 + Math.random() * 0.24,
+      decay: 0.16 + Math.random() * 0.2,
     };
+  }
+
+  function spawnSparkArc(dir) {
+    const side = dir < 0 ? -1 : 1;
+    const isCyan = (side === -1 && gameState.rig.brushPolarity === 0) ||
+                   (side === 1 && gameState.rig.brushPolarity === 1);
+    const color = isCyan ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+
+    // Create two soft arcs fanning from the left and right copper brushes
+    [-1, 1].forEach((s) => {
+      const brushX = RIG.x + s * (RIG.brushOffset - 16);
+      const startAngle = s < 0 ? Math.PI : 0;
+      sparkArcs.push({
+        x: brushX,
+        y: RIG.y,
+        side: s,
+        startAngle,
+        color: s === side ? color : (color === CFG.COLORS.posCyan ? CFG.COLORS.negAmber : CFG.COLORS.posCyan),
+        life: 1,
+        decay: 3.4,
+        points: buildArcPoints(s),
+      });
+    });
+  }
+
+  function buildArcPoints(side) {
+    const pts = [];
+    const steps = 6;
+    const radius = RIG.rotorRadius + 2;
+    const baseAngle = side < 0 ? Math.PI : 0;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const a = baseAngle + (t - 0.5) * 0.92;
+      const jitter = i === 0 || i === steps ? 0 : (Math.random() - 0.5) * 14;
+      pts.push({
+        x: RIG.x + Math.cos(a) * (radius + jitter),
+        y: RIG.y + Math.sin(a) * (radius + jitter),
+      });
+    }
+    return pts;
+  }
+
+  function flipPolarity(dir = 1) {
+    gameState.rig.brushPolarity = gameState.rig.brushPolarity === 0 ? 1 : 0;
+    gameState.rig.flipFlash = 1;
+    gameState.rig.flipDir = dir >= 0 ? 1 : -1;
+    spawnSparkArc(gameState.rig.flipDir);
   }
 
   function setState(nextState) {
@@ -111,7 +162,7 @@
 
     if (nextState === STATES.PLAY) {
       gameState.elapsed = 0;
-      gameState.flux = 0;
+      gameState.dcFlow = 50;
       ui.overlay.classList.remove("visible");
     } else {
       ui.overlay.classList.add("visible");
@@ -120,17 +171,17 @@
         ui.overlayTitle.textContent = "NAUTILUS COMMUTATOR";
         ui.overlaySub.textContent = "Abyssal Trench Sector";
         ui.btnPlay.textContent = "PLAY";
-        ui.overlayHint.textContent = "Press R to restart";
+        ui.overlayHint.textContent = "A / D or Click to flip · R to restart";
       } else if (nextState === STATES.WIN) {
         ui.overlayTag.textContent = "SECTOR CLEAR";
-        ui.overlayTitle.textContent = "RESONANCE LOCKED";
+        ui.overlayTitle.textContent = "DC FLOW LOCKED";
         ui.overlaySub.textContent = `Time ${gameState.elapsed.toFixed(1)}s`;
         ui.btnPlay.textContent = "PLAY AGAIN";
         ui.overlayHint.textContent = "Press R for instant restart";
       } else if (nextState === STATES.LOSE) {
-        ui.overlayTag.textContent = "HULL BREACH";
+        ui.overlayTag.textContent = "ARC FAULT";
         ui.overlayTitle.textContent = "COMMUTATOR LOST";
-        ui.overlaySub.textContent = `Depth ${gameState.depth}m`;
+        ui.overlaySub.textContent = `Flow ${Math.round(gameState.dcFlow)}%`;
         ui.btnPlay.textContent = "RETRY";
         ui.overlayHint.textContent = "Press R for instant restart";
       }
@@ -141,21 +192,20 @@
 
   function restart() {
     gameState.elapsed = 0;
-    gameState.flux = 0;
-    gameState.depth = CFG.BASE_DEPTH_METERS + (gameState.level - 1) * 180;
-    gameState.entities.rotors.forEach((r, i) => {
-      r.angle = CFG.ROTORS[i].phase;
-      r.glow = 0.75;
-    });
+    gameState.dcFlow = 50;
+    gameState.rig.angle = 0;
+    gameState.rig.brushPolarity = 0;
+    gameState.rig.flipFlash = 0;
+    sparkArcs.length = 0;
     setState(STATES.PLAY);
   }
 
   function syncHUD() {
-    ui.hudDepth.textContent = `${gameState.depth}m`;
     ui.hudLevel.textContent = `${gameState.level}`;
     ui.hudState.textContent = gameState.state;
-    ui.hudFlux.textContent = `${Math.round(gameState.flux)}%`;
     ui.hudTime.textContent = gameState.elapsed.toFixed(1).padStart(4, "0");
+    ui.hudFlow.textContent = `${Math.round(gameState.dcFlow)}%`;
+    ui.hudFlow.className = "hud-value " + (gameState.dcFlow >= 60 ? "cyan" : "copper");
 
     ui.hudDot.className = "status-dot";
     if (gameState.state === STATES.PLAY) ui.hudDot.classList.add("play");
@@ -164,18 +214,24 @@
   }
 
   // Input listeners
-  ui.btnPlay.addEventListener("click", () => {
-    restart();
-  });
+  ui.btnPlay.addEventListener("click", () => restart());
+  ui.btnRestart.addEventListener("click", () => restart());
 
-  ui.btnRestart.addEventListener("click", () => {
-    restart();
+  canvas.addEventListener("pointerdown", (e) => {
+    if (gameState.state !== STATES.PLAY) return;
+    const rect = canvas.getBoundingClientRect();
+    const clickX = ((e.clientX - rect.left) / rect.width) * CFG.WIDTH;
+    flipPolarity(clickX < RIG.x ? -1 : 1);
   });
 
   window.addEventListener("keydown", (e) => {
     if (e.repeat) return;
     if (e.code === "KeyR") {
       restart();
+    } else if (e.code === "KeyA" || e.code === "ArrowLeft") {
+      if (gameState.state === STATES.PLAY) flipPolarity(-1);
+    } else if (e.code === "KeyD" || e.code === "ArrowRight") {
+      if (gameState.state === STATES.PLAY) flipPolarity(1);
     } else if (
       (e.code === "Enter" || e.code === "Space") &&
       gameState.state !== STATES.PLAY
@@ -189,32 +245,44 @@
   function update(dt) {
     gameState.totalTime += dt;
 
-    if (gameState.state === STATES.PLAY && !gameState.paused) {
-      gameState.elapsed += dt;
-      // Gentle placeholder flux pulse during Phase 1
-      gameState.flux = Math.min(100, (Math.sin(gameState.totalTime * 0.7) * 0.5 + 0.5) * 100);
+    const spinMult = gameState.state === STATES.PLAY ? 1.0 : 0.45;
+    gameState.rig.angle = (gameState.rig.angle + gameState.rig.spinSpeed * spinMult * dt) % (Math.PI * 2);
+    if (gameState.rig.flipFlash > 0) {
+      gameState.rig.flipFlash = Math.max(0, gameState.rig.flipFlash - dt * 3.8);
     }
 
-    const speedFactor = gameState.state === STATES.PLAY ? 1.45 : 0.7;
-    for (const r of gameState.entities.rotors) {
-      r.angle += r.speed * speedFactor * dt;
-      r.glow = 0.68 + 0.28 * Math.sin(gameState.totalTime * 2.2 + r.id * 1.3);
+    // Polarity alignment check:
+    // Rotor half with cos(angle) >= 0 is cyan (+) on the right side by default;
+    // align right-side brush with whichever rotor pole faces right.
+    const rightFacingCos = Math.cos(gameState.rig.angle);
+    const rotorRightIsPos = rightFacingCos >= 0;
+    const brushRightIsPos = gameState.rig.brushPolarity === 1;
+    gameState.rig.aligned = rotorRightIsPos === brushRightIsPos;
+
+    if (gameState.state === STATES.PLAY && !gameState.paused) {
+      gameState.elapsed += dt;
+      const rate = gameState.rig.aligned ? 22 : -18;
+      gameState.dcFlow = Math.max(0, Math.min(100, gameState.dcFlow + rate * dt));
+    }
+
+    for (let i = sparkArcs.length - 1; i >= 0; i--) {
+      sparkArcs[i].life -= sparkArcs[i].decay * dt;
+      if (sparkArcs[i].life <= 0) sparkArcs.splice(i, 1);
     }
 
     for (let i = 0; i < ventParticles.length; i++) {
       const p = ventParticles[i];
       p.y -= p.vy * dt;
-      p.x += (p.drift + Math.sin(gameState.totalTime * 1.7 + i) * 12) * dt;
+      p.x += (p.drift + Math.sin(gameState.totalTime * 1.5 + i) * 9) * dt;
       p.life -= p.decay * dt;
       if (p.life <= 0 || p.y < -20) {
-        const vent = gameState.entities.vents[p.ventId];
-        ventParticles[i] = spawnVentParticle(vent, false);
+        ventParticles[i] = spawnVentParticle(gameState.entities.vents[p.ventId], false);
       }
     }
 
     for (const s of marineSnow) {
       s.y += s.vy * dt;
-      s.x += (s.vx + Math.sin(gameState.totalTime * 0.5 + s.y * 0.01) * 8) * dt;
+      s.x += (s.vx + Math.sin(gameState.totalTime * 0.45 + s.y * 0.01) * 6) * dt;
       if (s.y > CFG.HEIGHT + 6) {
         s.y = -6;
         s.x = Math.random() * CFG.WIDTH;
@@ -226,9 +294,7 @@
     // Hook for later phases' interrupts
     if (gameState.state === STATES.PLAY && gameState.interrupts.length > 0) {
       for (const interrupt of gameState.interrupts) {
-        if (typeof interrupt.update === "function") {
-          interrupt.update(dt, gameState);
-        }
+        if (typeof interrupt.update === "function") interrupt.update(dt, gameState);
       }
     }
 
@@ -236,66 +302,80 @@
   }
 
   // Rendering
-  function drawBackground() {
-    const grad = ctx.createLinearGradient(0, 0, 0, CFG.HEIGHT);
-    grad.addColorStop(0, CFG.COLORS.abyssTop);
-    grad.addColorStop(0.55, CFG.COLORS.abyssMid);
-    grad.addColorStop(1, CFG.COLORS.abyssBottom);
-    ctx.fillStyle = grad;
+  function drawTrenchLayers() {
+    // Abyssal gradient
+    const bg = ctx.createLinearGradient(0, 0, 0, CFG.HEIGHT);
+    bg.addColorStop(0, CFG.COLORS.abyssTop);
+    bg.addColorStop(0.5, CFG.COLORS.abyssMid);
+    bg.addColorStop(1, CFG.COLORS.abyssBottom);
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
 
-    // Subtle volumetric caustic shafts from above
+    // Soft caustic light shafts
     ctx.save();
-    for (let i = 0; i < 4; i++) {
-      const sway = Math.sin(gameState.totalTime * 0.35 + i * 1.4) * 45;
-      const x = 180 + i * 310 + sway;
-      const shaft = ctx.createLinearGradient(x, 0, x + 90, CFG.HEIGHT * 0.85);
-      shaft.addColorStop(0, "rgba(44, 246, 232, 0.055)");
+    for (let i = 0; i < 3; i++) {
+      const sway = Math.sin(gameState.totalTime * 0.28 + i * 1.8) * 38;
+      const x = 250 + i * 390 + sway;
+      const shaft = ctx.createLinearGradient(x, 0, x + 70, CFG.HEIGHT * 0.9);
+      shaft.addColorStop(0, "rgba(44, 246, 232, 0.05)");
       shaft.addColorStop(1, "rgba(44, 246, 232, 0)");
       ctx.fillStyle = shaft;
       ctx.beginPath();
-      ctx.moveTo(x - 60, 0);
-      ctx.lineTo(x + 90, 0);
+      ctx.moveTo(x - 70, 0);
+      ctx.lineTo(x + 80, 0);
       ctx.lineTo(x + 210, CFG.HEIGHT);
-      ctx.lineTo(x - 140, CFG.HEIGHT);
+      ctx.lineTo(x - 160, CFG.HEIGHT);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
 
-    // Far trench rock walls
+    // Far trench walls
     ctx.fillStyle = CFG.COLORS.wallFar;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(220, 0);
-    ctx.lineTo(145, 220);
-    ctx.lineTo(190, 440);
-    ctx.lineTo(115, 720);
+    ctx.lineTo(250, 0);
+    ctx.lineTo(175, 220);
+    ctx.lineTo(215, 430);
+    ctx.lineTo(130, 720);
     ctx.lineTo(0, 720);
     ctx.closePath();
     ctx.fill();
 
     ctx.beginPath();
     ctx.moveTo(CFG.WIDTH, 0);
-    ctx.lineTo(CFG.WIDTH - 230, 0);
-    ctx.lineTo(CFG.WIDTH - 140, 240);
-    ctx.lineTo(CFG.WIDTH - 195, 455);
-    ctx.lineTo(CFG.WIDTH - 110, 720);
+    ctx.lineTo(CFG.WIDTH - 250, 0);
+    ctx.lineTo(CFG.WIDTH - 175, 235);
+    ctx.lineTo(CFG.WIDTH - 210, 445);
+    ctx.lineTo(CFG.WIDTH - 125, 720);
     ctx.lineTo(CFG.WIDTH, 720);
     ctx.closePath();
     ctx.fill();
 
-    // Near seabed ridge
+    // Mid-depth ridge silhouette
+    ctx.fillStyle = CFG.COLORS.wallMid;
+    ctx.beginPath();
+    ctx.moveTo(0, 560);
+    ctx.lineTo(190, 535);
+    ctx.lineTo(380, 588);
+    ctx.lineTo(640, 610);
+    ctx.lineTo(900, 584);
+    ctx.lineTo(1090, 530);
+    ctx.lineTo(CFG.WIDTH, 558);
+    ctx.lineTo(CFG.WIDTH, CFG.HEIGHT);
+    ctx.lineTo(0, CFG.HEIGHT);
+    ctx.closePath();
+    ctx.fill();
+
+    // Foreground seabed floor
     ctx.fillStyle = CFG.COLORS.wallNear;
     ctx.beginPath();
     ctx.moveTo(0, 650);
-    ctx.lineTo(150, 635);
-    ctx.lineTo(270, 668);
-    ctx.lineTo(490, 652);
+    ctx.lineTo(220, 636);
+    ctx.lineTo(440, 668);
     ctx.lineTo(640, 676);
-    ctx.lineTo(800, 650);
-    ctx.lineTo(1010, 665);
-    ctx.lineTo(1160, 632);
+    ctx.lineTo(840, 668);
+    ctx.lineTo(1060, 634);
     ctx.lineTo(CFG.WIDTH, 652);
     ctx.lineTo(CFG.WIDTH, CFG.HEIGHT);
     ctx.lineTo(0, CFG.HEIGHT);
@@ -305,141 +385,202 @@
 
   function drawVents() {
     for (const v of gameState.entities.vents) {
-      const pulse = 0.72 + 0.28 * Math.sin(gameState.totalTime * 2.5 + v.pulseOffset);
+      const pulse = 0.72 + 0.28 * Math.sin(gameState.totalTime * 2.2 + v.pulseOffset);
+      const topY = v.y - v.height * 0.62;
 
-      // Cyan hydrothermal glow column
-      const plume = ctx.createRadialGradient(
-        v.x,
-        v.y - 35,
-        10,
-        v.x,
-        v.y - 110,
-        v.width * 2.4
-      );
-      plume.addColorStop(0, `rgba(44, 246, 232, ${0.34 * pulse})`);
-      plume.addColorStop(0.5, `rgba(44, 246, 232, ${0.1 * pulse})`);
+      // Soft bioluminescent cyan plume
+      const plume = ctx.createRadialGradient(v.x, topY, 6, v.x, topY - 40, v.width * 2.1);
+      plume.addColorStop(0, `rgba(44, 246, 232, ${0.32 * pulse})`);
+      plume.addColorStop(0.5, `rgba(44, 246, 232, ${0.09 * pulse})`);
       plume.addColorStop(1, "rgba(44, 246, 232, 0)");
       ctx.fillStyle = plume;
       ctx.beginPath();
-      ctx.arc(v.x, v.y - 60, v.width * 2.4, 0, Math.PI * 2);
+      ctx.arc(v.x, topY - 12, v.width * 2.1, 0, Math.PI * 2);
       ctx.fill();
 
-      // Vent chimney silhouette
-      ctx.fillStyle = "#061a28";
+      // Chimney body
+      ctx.fillStyle = "#061926";
       ctx.beginPath();
       ctx.moveTo(v.x - v.width * 0.56, v.y + 30);
-      ctx.lineTo(v.x - v.width * 0.3, v.y - 38);
-      ctx.lineTo(v.x + v.width * 0.3, v.y - 38);
+      ctx.lineTo(v.x - v.width * 0.28, topY);
+      ctx.lineTo(v.x + v.width * 0.28, topY);
       ctx.lineTo(v.x + v.width * 0.56, v.y + 30);
       ctx.closePath();
       ctx.fill();
 
-      // Glowing rim
-      ctx.strokeStyle = `rgba(44, 246, 232, ${0.75 * pulse})`;
+      // Rim highlight
+      ctx.strokeStyle = `rgba(44, 246, 232, ${0.8 * pulse})`;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(v.x - v.width * 0.28, v.y - 36);
-      ctx.lineTo(v.x + v.width * 0.28, v.y - 36);
+      ctx.moveTo(v.x - v.width * 0.26, topY + 2);
+      ctx.lineTo(v.x + v.width * 0.26, topY + 2);
       ctx.stroke();
     }
 
-    // Rising bioluminescent particles
     for (const p of ventParticles) {
-      ctx.fillStyle = `rgba(44, 246, 232, ${Math.max(0, p.life * 0.65)})`;
+      ctx.fillStyle = `rgba(44, 246, 232, ${Math.max(0, p.life * 0.6)})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
-  function drawRotorConduits() {
-    const rotors = gameState.entities.rotors;
+  function drawTwoNodeRig() {
+    const { x, y, angle, brushPolarity, aligned, flipFlash } = gameState.rig;
+    const leftColor = brushPolarity === 0 ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+    const rightColor = brushPolarity === 0 ? CFG.COLORS.negAmber : CFG.COLORS.posCyan;
+
     ctx.save();
-    ctx.strokeStyle = "rgba(44, 246, 232, 0.24)";
-    ctx.lineWidth = 3;
+    ctx.translate(x, y);
+
+    // Ambient alignment halo behind the rig
+    const haloColor = aligned ? "rgba(44, 246, 232, 0.14)" : "rgba(245, 166, 35, 0.14)";
+    const halo = ctx.createRadialGradient(0, 0, RIG.rotorRadius * 0.6, 0, 0, RIG.outerRadius * 1.45);
+    halo.addColorStop(0, haloColor);
+    halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.moveTo(rotors[0].x, rotors[0].y);
-    ctx.lineTo(rotors[1].x, rotors[1].y);
-    ctx.lineTo(rotors[2].x, rotors[2].y);
+    ctx.arc(0, 0, RIG.outerRadius * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle stator housing ring
+    ctx.strokeStyle = "rgba(223, 120, 48, 0.28)";
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.outerRadius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Animated copper pulse line
-    ctx.strokeStyle = "rgba(255, 193, 120, 0.5)";
+    ctx.strokeStyle = "rgba(44, 246, 232, 0.18)";
     ctx.lineWidth = 2;
-    ctx.setLineDash([14, 22]);
-    ctx.lineDashOffset = -gameState.totalTime * 68;
     ctx.beginPath();
-    ctx.moveTo(rotors[0].x, rotors[0].y);
-    ctx.lineTo(rotors[1].x, rotors[1].y);
-    ctx.lineTo(rotors[2].x, rotors[2].y);
+    ctx.arc(0, 0, RIG.outerRadius + 10, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Spinning two-node rotor
+    ctx.save();
+    ctx.rotate(angle);
+
+    // Positive (cyan) semicircle arc
+    ctx.strokeStyle = CFG.COLORS.posCyan;
+    ctx.lineWidth = 16;
+    ctx.lineCap = "round";
+    ctx.shadowColor = CFG.COLORS.posGlow;
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.rotorRadius, -Math.PI * 0.44, Math.PI * 0.44);
+    ctx.stroke();
+
+    // Negative (amber) semicircle arc
+    ctx.strokeStyle = CFG.COLORS.negAmber;
+    ctx.shadowColor = CFG.COLORS.negGlow;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.rotorRadius, Math.PI * 0.56, Math.PI * 1.44);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Inner copper commutator spokes
+    ctx.strokeStyle = CFG.COLORS.copper;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-RIG.rotorRadius + 10, 0);
+    ctx.lineTo(RIG.rotorRadius - 10, 0);
+    ctx.stroke();
+
+    // Two node caps inside the rotor
+    ctx.fillStyle = CFG.COLORS.posCyan;
+    ctx.beginPath();
+    ctx.arc(RIG.rotorRadius - 10, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = CFG.COLORS.negAmber;
+    ctx.beginPath();
+    ctx.arc(-(RIG.rotorRadius - 10), 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Center copper hub
+    const hub = ctx.createRadialGradient(0, 0, 4, 0, 0, RIG.hubRadius);
+    hub.addColorStop(0, "#fff0cc");
+    hub.addColorStop(0.5, CFG.COLORS.copperHot);
+    hub.addColorStop(1, CFG.COLORS.copperDark);
+    ctx.fillStyle = hub;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.hubRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = aligned ? CFG.COLORS.posCyan : CFG.COLORS.negAmber;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, RIG.hubRadius * 0.52, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Left & Right glowing copper brush contacts
+    drawBrushContact(-RIG.brushOffset, leftColor, -1, flipFlash);
+    drawBrushContact(RIG.brushOffset, rightColor, 1, flipFlash);
+
     ctx.restore();
   }
 
-  function drawRotors() {
-    for (const r of gameState.entities.rotors) {
+  function drawBrushContact(bx, polarityColor, side, flipFlash) {
+    const bw = RIG.brushWidth;
+    const bh = RIG.brushHeight;
+    const glowStrength = 14 + flipFlash * 20;
+
+    ctx.save();
+    ctx.translate(bx, 0);
+
+    // Outer polarity arc on the brush side
+    ctx.strokeStyle = polarityColor;
+    ctx.lineWidth = 4;
+    ctx.shadowColor = polarityColor;
+    ctx.shadowBlur = glowStrength;
+    ctx.beginPath();
+    if (side < 0) {
+      ctx.arc(RIG.brushOffset, 0, RIG.outerRadius + 22, Math.PI * 0.82, Math.PI * 1.18);
+    } else {
+      ctx.arc(-RIG.brushOffset, 0, RIG.outerRadius + 22, -Math.PI * 0.18, Math.PI * 0.18);
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Copper brush block
+    const grad = ctx.createLinearGradient(-bw / 2, 0, bw / 2, 0);
+    grad.addColorStop(0, side < 0 ? CFG.COLORS.copperDark : CFG.COLORS.copperHot);
+    grad.addColorStop(0.5, CFG.COLORS.copper);
+    grad.addColorStop(1, side < 0 ? CFG.COLORS.copperHot : CFG.COLORS.copperDark);
+
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = polarityColor;
+    ctx.lineWidth = 2.5;
+    roundRect(ctx, -bw / 2, -bh / 2, bw, bh, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Minimal polarity sign inside brush (+ or -)
+    ctx.fillStyle = "#04121d";
+    ctx.font = "800 22px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(polarityColor === CFG.COLORS.posCyan ? "+" : "−", 0, 1);
+
+    ctx.restore();
+  }
+
+  function drawSparkArcs() {
+    for (const arc of sparkArcs) {
       ctx.save();
-      ctx.translate(r.x, r.y);
-
-      // Outer ambient copper aura
-      const aura = ctx.createRadialGradient(0, 0, r.radius * 0.25, 0, 0, r.radius * 1.65);
-      aura.addColorStop(0, `rgba(240, 138, 60, ${0.26 * r.glow})`);
-      aura.addColorStop(0.55, `rgba(240, 138, 60, ${0.08 * r.glow})`);
-      aura.addColorStop(1, "rgba(240, 138, 60, 0)");
-      ctx.fillStyle = aura;
+      ctx.strokeStyle = arc.color;
+      ctx.globalAlpha = Math.max(0, arc.life);
+      ctx.lineWidth = 2.5 + arc.life * 2.5;
+      ctx.shadowColor = arc.color;
+      ctx.shadowBlur = 16;
       ctx.beginPath();
-      ctx.arc(0, 0, r.radius * 1.65, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Rotating copper blades & ring
-      ctx.rotate(r.angle);
-
-      ctx.strokeStyle = CFG.COLORS.copper;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(0, 0, r.radius, 0, Math.PI * 2);
+      arc.points.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
       ctx.stroke();
-
-      ctx.strokeStyle = "rgba(255, 193, 120, 0.65)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, r.radius * 0.84, 0, Math.PI * 2);
-      ctx.stroke();
-
-      for (let i = 0; i < r.blades; i++) {
-        ctx.save();
-        ctx.rotate((Math.PI * 2 * i) / r.blades);
-        ctx.fillStyle = i % 2 === 0 ? CFG.COLORS.copper : CFG.COLORS.copperDark;
-        ctx.strokeStyle = CFG.COLORS.copperHot;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(r.radius * 0.28, -9);
-        ctx.lineTo(r.radius * 0.9, -4);
-        ctx.lineTo(r.radius * 0.9, 6);
-        ctx.lineTo(r.radius * 0.28, 10);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Glowing core hub
-      const hub = ctx.createRadialGradient(0, 0, 3, 0, 0, r.radius * 0.3);
-      hub.addColorStop(0, "#fff2cf");
-      hub.addColorStop(0.45, CFG.COLORS.copperHot);
-      hub.addColorStop(1, CFG.COLORS.copperDark);
-      ctx.fillStyle = hub;
-      ctx.beginPath();
-      ctx.arc(0, 0, r.radius * 0.28, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Tiny cyan center lock ring
-      ctx.strokeStyle = CFG.COLORS.cyan;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, r.radius * 0.14, 0, Math.PI * 2);
-      ctx.stroke();
-
       ctx.restore();
     }
   }
@@ -453,12 +594,26 @@
     }
   }
 
+  function roundRect(context, x, y, w, h, r) {
+    context.beginPath();
+    context.moveTo(x + r, y);
+    context.lineTo(x + w - r, y);
+    context.quadraticCurveTo(x + w, y, x + w, y + r);
+    context.lineTo(x + w, y + h - r);
+    context.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    context.lineTo(x + r, y + h);
+    context.quadraticCurveTo(x, y + h, x, y + h - r);
+    context.lineTo(x, y + r);
+    context.quadraticCurveTo(x, y, x + r, y);
+    context.closePath();
+  }
+
   function render() {
     ctx.clearRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
-    drawBackground();
+    drawTrenchLayers();
     drawVents();
-    drawRotorConduits();
-    drawRotors();
+    drawTwoNodeRig();
+    drawSparkArcs();
     drawMarineSnow();
   }
 
