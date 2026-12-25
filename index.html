@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G1099: Nautilus Commutator</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="gameCanvas" width="1280" height="720"></canvas>
+
+    <!-- Top Glass HUD Pills (zero overlap, minimal text) -->
+    <div id="hud" aria-label="Game HUD">
+      <div class="hud-group hud-left">
+        <div class="hud-pill">
+          <span class="hud-label">DEPTH</span>
+          <span class="hud-value cyan" id="hud-depth">3840m</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">LVL</span>
+          <span class="hud-value" id="hud-level">1</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div class="hud-pill hud-pill-state">
+          <span class="status-dot" id="hud-dot"></span>
+          <span class="hud-value" id="hud-state">MENU</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="hud-pill">
+          <span class="hud-label">FLUX</span>
+          <span class="hud-value copper" id="hud-flux">0%</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">TIME</span>
+          <span class="hud-value" id="hud-time">00.0</span>
+        </div>
+        <button id="btn-restart" class="hud-pill hud-btn" type="button" title="Restart (R)">R</button>
+      </div>
+    </div>
+
+    <!-- Center Overlay for MENU / WIN / LOSE -->
+    <div id="overlay" class="overlay visible">
+      <div class="overlay-card">
+        <div class="overlay-tag" id="overlay-tag">G1099</div>
+        <h1 class="overlay-title" id="overlay-title">NAUTILUS COMMUTATOR</h1>
+        <p class="overlay-sub" id="overlay-sub">Abyssal Trench Sector</p>
+        <button id="btn-play" class="btn-play" type="button">PLAY</button>
+        <div class="overlay-hint" id="overlay-hint">Press R to restart</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/config.js"></script>
+  <script src="src/game.js"></script>
+</body>
+</html>
