@@ -132,6 +132,7 @@
   const burstParticles = [];
   const floatingPopups = [];
   const capacitorOrbs = [];
+  const sparkRings = [];
   let orbSpawnTimer = 4.5;
   let audioCtx = null;
   let humOsc = null;
@@ -235,19 +236,18 @@
 
   function collectOrb(orb) {
     const bats = gameState.batteries;
-    let grant = 18;
-    if (bats.a < 100) {
-      const addA = Math.min(100 - bats.a, grant);
-      bats.a = clampBattery(bats.a + addA);
-      grant -= addA;
-    }
-    if (grant > 0 && bats.b < 100) {
-      bats.b = clampBattery(bats.b + grant);
+    // Restore +25 to whichever battery cell is lower
+    if (bats.a <= bats.b) {
+      bats.a = clampBattery(bats.a + 25);
+      spawnPopup(orb.x, orb.y - 16, "+25 BAT A", CFG.COLORS.posCyan);
+    } else {
+      bats.b = clampBattery(bats.b + 25);
+      spawnPopup(orb.x, orb.y - 16, "+25 BAT B", CFG.COLORS.copperHot);
     }
     gameState.dcFlow = Math.min(100, gameState.dcFlow + 8);
-    spawnBurst(orb.x, orb.y, CFG.COLORS.posCyan, 14);
-    spawnPopup(orb.x, orb.y - 16, "+18 BAT  +8 DC", CFG.COLORS.posCyan);
-    playTone(780, 0.14, "sine", 0.06);
+    spawnBurst(orb.x, orb.y, CFG.COLORS.posCyan, 16);
+    sparkRings.push({ x: orb.x, y: orb.y, r: orb.r, maxR: 62, life: 1 });
+    playTone(840, 0.16, "sine", 0.065);
   }
 
   function spawnPopup(x, y, text, color) {
@@ -524,6 +524,7 @@
     burstParticles.length = 0;
     floatingPopups.length = 0;
     capacitorOrbs.length = 0;
+    sparkRings.length = 0;
     orbSpawnTimer = 4.5;
     setState(STATES.PLAY);
   }
@@ -848,10 +849,35 @@
         const orb = capacitorOrbs[i];
         orb.x += orb.vx * dt;
         orb.y += Math.sin(gameState.totalTime * 2.4 + orb.phase) * 22 * dt;
+
+        // Gentle magnetic pull toward the rig when player dashes nearby
+        if (gameState.dash.active) {
+          const dx = RIG.x - orb.x;
+          const dy = RIG.y - orb.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          if (dist < 420) {
+            const pull = 360 * dt;
+            orb.x += (dx / dist) * pull;
+            orb.y += (dy / dist) * pull;
+          }
+          if (dist < RIG.outerRadius + 24) {
+            collectOrb(orb);
+            capacitorOrbs.splice(i, 1);
+            continue;
+          }
+        }
+
         if (orb.x < -50 || orb.x > CFG.WIDTH + 50) {
           capacitorOrbs.splice(i, 1);
         }
       }
+    }
+
+    for (let i = sparkRings.length - 1; i >= 0; i--) {
+      const sr = sparkRings[i];
+      sr.r += (sr.maxR - sr.r) * Math.min(1, dt * 8);
+      sr.life -= dt * 2.6;
+      if (sr.life <= 0) sparkRings.splice(i, 1);
     }
 
     // Electric hum & depth alarm audio update
@@ -1937,6 +1963,20 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("⚡", 0, 1);
+      ctx.restore();
+    }
+
+    // Expanding spark rings on pickup
+    for (const sr of sparkRings) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, sr.life);
+      ctx.strokeStyle = CFG.COLORS.posCyan;
+      ctx.lineWidth = 3 * sr.life;
+      ctx.shadowColor = CFG.COLORS.posGlow;
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.arc(sr.x, sr.y, sr.r, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
   }
