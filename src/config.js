@@ -72,6 +72,15 @@
       lerpSpeed: 8.5,
     }),
 
+    // High-Speed Ballast Dash tuning
+    DASH: Object.freeze({
+      duration: 0.42,
+      cooldown: 0.9,
+      spinMultiplier: 2.3,
+      flowBoost: 12,
+      batteryCost: 10,
+    }),
+
     // Level Definitions
     LEVELS: Object.freeze([
       Object.freeze({

@@ -51,6 +51,12 @@
     paused: false,
     amberFlash: 0,
     pulseOffset: 0,
+    dash: {
+      active: false,
+      timer: 0,
+      cooldown: 0,
+      intensity: 0,
+    },
     interrupts: [],
     levels: CFG.LEVELS.slice(),
     currentLevelConfig: CFG.LEVELS[0],
@@ -81,6 +87,7 @@
     setState,
     restart,
     flipPolarity,
+    triggerDash,
     triggerWin: () => setState(STATES.WIN),
     triggerLose: () => setState(STATES.LOSE),
     registerInterrupt(interrupt) {
@@ -194,6 +201,28 @@
     return Math.max(0, Math.min(100, val));
   }
 
+  function triggerDash() {
+    if (gameState.state !== STATES.PLAY || gameState.paused) return;
+    if (gameState.dash.cooldown > 0 || gameState.dash.active) return;
+
+    const lvlCfg = gameState.currentLevelConfig || CFG.LEVELS[0];
+    gameState.dash.active = true;
+    gameState.dash.timer = CFG.DASH.duration;
+    gameState.dash.cooldown = CFG.DASH.cooldown;
+    gameState.dash.intensity = 1;
+    gameState.batteries.idleTimer = 0;
+
+    if (lvlCfg.dashPenaltyEnabled) {
+      gameState.batteries.a = clampBattery(gameState.batteries.a - CFG.DASH.batteryCost);
+      gameState.batteries.b = clampBattery(gameState.batteries.b - CFG.DASH.batteryCost);
+    }
+
+    gameState.dcFlow = Math.min(100, gameState.dcFlow + CFG.DASH.flowBoost);
+    spawnSparkArc(-1);
+    spawnSparkArc(1);
+    playTone(340, 0.16, "sawtooth", 0.05);
+  }
+
   function flipPolarity(dir = 1) {
     gameState.rig.brushPolarity = gameState.rig.brushPolarity === 0 ? 1 : 0;
     gameState.rig.flipFlash = 1;
@@ -275,6 +304,10 @@
     gameState.batteries.overheating = false;
     gameState.batteries.idleTimer = 0;
     gameState.amberFlash = 0;
+    gameState.dash.active = false;
+    gameState.dash.timer = 0;
+    gameState.dash.cooldown = 0;
+    gameState.dash.intensity = 0;
     gameState.rig.angle = 0;
     gameState.rig.spinSpeed = lvlCfg.spinSpeed;
     gameState.rig.brushPolarity = 0;
@@ -312,8 +345,16 @@
   ui.btnRestart.addEventListener("click", () => restart());
   ui.btnMute.addEventListener("click", () => toggleMute());
 
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+  });
+
   canvas.addEventListener("pointerdown", (e) => {
     if (gameState.state !== STATES.PLAY) return;
+    if (e.button === 2) {
+      triggerDash();
+      return;
+    }
     const rect = canvas.getBoundingClientRect();
     const clickX = ((e.clientX - rect.left) / rect.width) * CFG.WIDTH;
     flipPolarity(clickX < RIG.x ? -1 : 1);
@@ -327,10 +368,11 @@
       if (gameState.state === STATES.PLAY) flipPolarity(-1);
     } else if (e.code === "KeyD" || e.code === "ArrowRight") {
       if (gameState.state === STATES.PLAY) flipPolarity(1);
-    } else if (
-      (e.code === "Enter" || e.code === "Space") &&
-      gameState.state !== STATES.PLAY
-    ) {
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      if (gameState.state === STATES.PLAY) triggerDash();
+      else restart();
+    } else if (e.code === "Enter" && gameState.state !== STATES.PLAY) {
       e.preventDefault();
       restart();
     }
@@ -340,7 +382,21 @@
   function update(dt) {
     gameState.totalTime += dt;
 
-    const spinMult = gameState.state === STATES.PLAY ? 1.0 : 0.45;
+    if (gameState.dash.cooldown > 0) {
+      gameState.dash.cooldown = Math.max(0, gameState.dash.cooldown - dt);
+    }
+    if (gameState.dash.active) {
+      gameState.dash.timer -= dt;
+      if (gameState.dash.timer <= 0) {
+        gameState.dash.active = false;
+        gameState.dash.timer = 0;
+      }
+    }
+    const targetIntensity = gameState.dash.active ? 1 : 0;
+    gameState.dash.intensity += (targetIntensity - gameState.dash.intensity) * Math.min(1, dt * 12);
+
+    const spinMult = (gameState.state === STATES.PLAY ? 1.0 : 0.45) *
+      (1 + gameState.dash.intensity * (CFG.DASH.spinMultiplier - 1));
     gameState.rig.angle = (gameState.rig.angle + gameState.rig.spinSpeed * spinMult * dt) % (Math.PI * 2);
     if (gameState.rig.flipFlash > 0) {
       gameState.rig.flipFlash = Math.max(0, gameState.rig.flipFlash - dt * 3.8);
@@ -380,8 +436,9 @@
         bats.b = clampBattery(bats.b + CFG.BATTERY.trickleRate * dt);
       }
 
-      if (gameState.rig.aligned) {
-        gameState.pulseOffset = (gameState.pulseOffset + dt * (1.1 + gameState.dcFlow * 0.012)) % 1;
+      if (gameState.rig.aligned || gameState.dash.active) {
+        const speedBoost = gameState.dash.active ? 3.2 : 1.0;
+        gameState.pulseOffset = (gameState.pulseOffset + dt * speedBoost * (1.1 + gameState.dcFlow * 0.012)) % 1;
       }
 
       if (gameState.dcFlow <= 0) {
@@ -888,12 +945,27 @@
     ctx.restore();
   }
 
+  function drawDashWave() {
+    if (gameState.dash.intensity <= 0.02) return;
+    const k = gameState.dash.intensity;
+    ctx.save();
+    ctx.strokeStyle = `rgba(44, 246, 232, ${0.45 * k})`;
+    ctx.lineWidth = 4 * k;
+    ctx.shadowColor = CFG.COLORS.posGlow;
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.arc(RIG.x, RIG.y, RIG.outerRadius + 28 + (1 - k) * 44, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
     drawTrenchLayers();
     drawVents();
     drawBallastCables();
     drawTwoNodeRig();
+    drawDashWave();
     drawDCFlowGauge();
     drawSparkArcs();
     drawMarineSnow();
