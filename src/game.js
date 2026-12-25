@@ -1257,16 +1257,18 @@
     ctx.lineTo(RIG.rotorRadius - 10, 0);
     ctx.stroke();
 
-    // Two node caps inside the rotor
+    // Two node caps inside the rotor with colorblind-friendly shape markers
     ctx.fillStyle = CFG.COLORS.posCyan;
     ctx.beginPath();
-    ctx.arc(RIG.rotorRadius - 10, 0, 10, 0, Math.PI * 2);
+    ctx.arc(RIG.rotorRadius - 10, 0, 12, 0, Math.PI * 2);
     ctx.fill();
+    drawShapeMarker(ctx, 0, RIG.rotorRadius - 10, 0, 4.5);
 
     ctx.fillStyle = CFG.COLORS.negAmber;
     ctx.beginPath();
-    ctx.arc(-(RIG.rotorRadius - 10), 0, 10, 0, Math.PI * 2);
+    ctx.arc(-(RIG.rotorRadius - 10), 0, 12, 0, Math.PI * 2);
     ctx.fill();
+    drawShapeMarker(ctx, 1, -(RIG.rotorRadius - 10), 0, 4.5);
 
     // Center copper hub
     const hub = ctx.createRadialGradient(0, 0, 4, 0, 0, RIG.hubRadius);
@@ -1368,8 +1370,9 @@
       const isLocked = gameState.arcFlash.lockedNode === i;
       ctx.fillStyle = isLocked ? CFG.COLORS.negAmber : w.color;
       ctx.beginPath();
-      ctx.arc(nx, ny, isLocked ? 12 : 9, 0, Math.PI * 2);
+      ctx.arc(nx, ny, isLocked ? 13 : 11, 0, Math.PI * 2);
       ctx.fill();
+      drawShapeMarker(ctx, i, nx, ny, 4);
 
       if (isLocked && gameState.arcFlash.lockDuration > 0) {
         const frac = Math.max(0, gameState.arcFlash.lockTimer / gameState.arcFlash.lockDuration);
@@ -1382,6 +1385,7 @@
         ctx.arc(nx, ny, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
         ctx.stroke();
         ctx.restore();
+        drawLockedBadge(ctx, nx, ny - 32);
       }
     }
 
@@ -1471,14 +1475,15 @@
       ctx.lineTo(nx, ny);
       ctx.stroke();
 
-      // Node cap
+      // Node cap with shape marker
       const isLocked = gameState.arcFlash.lockedNode === i;
       ctx.fillStyle = isLocked ? CFG.COLORS.negAmber : w.color;
       ctx.beginPath();
-      ctx.arc(nx, ny, isLocked ? 12 : 9.5, 0, Math.PI * 2);
+      ctx.arc(nx, ny, isLocked ? 13 : 11.5, 0, Math.PI * 2);
       ctx.fill();
+      drawShapeMarker(ctx, i, nx, ny, 4.2);
 
-      // Shrinking countdown ring around the locked amber overload node
+      // Shrinking countdown ring & LOCKED badge around overloaded node
       if (isLocked && gameState.arcFlash.lockDuration > 0) {
         const frac = Math.max(0, gameState.arcFlash.lockTimer / gameState.arcFlash.lockDuration);
         ctx.save();
@@ -1490,6 +1495,7 @@
         ctx.arc(nx, ny, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
         ctx.stroke();
         ctx.restore();
+        drawLockedBadge(ctx, nx, ny - 32);
       }
     }
 
@@ -1592,8 +1598,9 @@
       const isLocked = gameState.arcFlash.lockedNode === i;
       ctx.fillStyle = isLocked ? CFG.COLORS.negAmber : w.color;
       ctx.beginPath();
-      ctx.arc(nx, ny, isLocked ? 12 : 9, 0, Math.PI * 2);
+      ctx.arc(nx, ny, isLocked ? 13 : 11, 0, Math.PI * 2);
       ctx.fill();
+      drawShapeMarker(ctx, i, nx, ny, 4);
 
       if (isLocked && gameState.arcFlash.lockDuration > 0) {
         const frac = Math.max(0, gameState.arcFlash.lockTimer / gameState.arcFlash.lockDuration);
@@ -1606,6 +1613,7 @@
         ctx.arc(nx, ny, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
         ctx.stroke();
         ctx.restore();
+        drawLockedBadge(ctx, nx, ny - 32);
       }
     }
 
@@ -1701,6 +1709,49 @@
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  function drawShapeMarker(context, index, x, y, size) {
+    context.save();
+    context.fillStyle = "#03121c";
+    context.beginPath();
+    const shape = index % 4;
+    if (shape === 0) {
+      context.arc(x, y, size, 0, Math.PI * 2);
+    } else if (shape === 1) {
+      context.moveTo(x, y - size * 1.15);
+      context.lineTo(x + size * 1.1, y + size * 0.9);
+      context.lineTo(x - size * 1.1, y + size * 0.9);
+      context.closePath();
+    } else if (shape === 2) {
+      context.moveTo(x, y - size * 1.2);
+      context.lineTo(x + size * 1.1, y);
+      context.lineTo(x, y + size * 1.2);
+      context.lineTo(x - size * 1.1, y);
+      context.closePath();
+    } else {
+      context.rect(x - size, y - size, size * 2, size * 2);
+    }
+    context.fill();
+    context.restore();
+  }
+
+  function drawLockedBadge(context, x, y) {
+    context.save();
+    const bw = 62;
+    const bh = 20;
+    context.fillStyle = "rgba(38, 12, 6, 0.9)";
+    context.strokeStyle = CFG.COLORS.copperHot;
+    context.lineWidth = 1.5;
+    roundRect(context, x - bw / 2, y - bh / 2, bw, bh, 10);
+    context.fill();
+    context.stroke();
+    context.fillStyle = "#ffdca8";
+    context.font = "800 10px 'Segoe UI', system-ui, sans-serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText("LOCKED", x, y + 0.5);
+    context.restore();
   }
 
   function roundRect(context, x, y, w, h, r) {
