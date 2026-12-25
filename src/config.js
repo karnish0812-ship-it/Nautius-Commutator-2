@@ -62,6 +62,16 @@
       drainRate: 14,
     }),
 
+    // Dual-Battery tuning (Battery A & Battery B)
+    BATTERY: Object.freeze({
+      start: 100,
+      lowThreshold: 25,
+      idleDelay: 0.65,
+      trickleRate: 4.5,
+      flipCost: 6,
+      lerpSpeed: 8.5,
+    }),
+
     PARTICLE_COUNT: 52,
     MARINE_SNOW_COUNT: 42,
   });

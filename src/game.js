@@ -14,6 +14,12 @@
     hudDot: document.getElementById("hud-dot"),
     hudTime: document.getElementById("hud-time"),
     hudFlow: document.getElementById("hud-flow"),
+    batARow: document.getElementById("battery-row-a"),
+    batBRow: document.getElementById("battery-row-b"),
+    batAVal: document.getElementById("bat-a-val"),
+    batBVal: document.getElementById("bat-b-val"),
+    batAFill: document.getElementById("bat-a-fill"),
+    batBFill: document.getElementById("bat-b-fill"),
     btnMute: document.getElementById("btn-mute"),
     btnRestart: document.getElementById("btn-restart"),
     overlay: document.getElementById("overlay"),
@@ -32,6 +38,14 @@
     totalTime: 0,
     depth: CFG.BASE_DEPTH_METERS,
     dcFlow: CFG.FLOW.start,
+    batteries: {
+      a: CFG.BATTERY.start,
+      b: CFG.BATTERY.start,
+      displayA: CFG.BATTERY.start,
+      displayB: CFG.BATTERY.start,
+      overheating: false,
+      idleTimer: 0,
+    },
     muted: false,
     paused: false,
     amberFlash: 0,
@@ -173,10 +187,23 @@
     return pts;
   }
 
+  function clampBattery(val) {
+    return Math.max(0, Math.min(100, val));
+  }
+
   function flipPolarity(dir = 1) {
     gameState.rig.brushPolarity = gameState.rig.brushPolarity === 0 ? 1 : 0;
     gameState.rig.flipFlash = 1;
     gameState.rig.flipDir = dir >= 0 ? 1 : -1;
+    gameState.batteries.idleTimer = 0;
+
+    // Slight draw on the active battery side for tactile dual-battery interplay
+    if (gameState.rig.brushPolarity === 0) {
+      gameState.batteries.a = clampBattery(gameState.batteries.a - CFG.BATTERY.flipCost);
+    } else {
+      gameState.batteries.b = clampBattery(gameState.batteries.b - CFG.BATTERY.flipCost);
+    }
+
     spawnSparkArc(gameState.rig.flipDir);
     playTone(dir >= 0 ? 520 : 440, 0.08, "triangle", 0.05);
   }
@@ -225,6 +252,12 @@
   function restart() {
     gameState.elapsed = 0;
     gameState.dcFlow = CFG.FLOW.start;
+    gameState.batteries.a = CFG.BATTERY.start;
+    gameState.batteries.b = CFG.BATTERY.start;
+    gameState.batteries.displayA = CFG.BATTERY.start;
+    gameState.batteries.displayB = CFG.BATTERY.start;
+    gameState.batteries.overheating = false;
+    gameState.batteries.idleTimer = 0;
     gameState.amberFlash = 0;
     gameState.rig.angle = 0;
     gameState.rig.brushPolarity = 0;
@@ -239,6 +272,15 @@
     ui.hudTime.textContent = gameState.elapsed.toFixed(1).padStart(4, "0");
     ui.hudFlow.textContent = `${Math.round(gameState.dcFlow)}%`;
     ui.hudFlow.className = "hud-value " + (gameState.dcFlow >= 60 ? "cyan" : "copper");
+
+    const batA = gameState.batteries.displayA;
+    const batB = gameState.batteries.displayB;
+    ui.batAVal.textContent = `${Math.round(batA)}%`;
+    ui.batBVal.textContent = `${Math.round(batB)}%`;
+    ui.batAFill.style.width = `${batA.toFixed(1)}%`;
+    ui.batBFill.style.width = `${batB.toFixed(1)}%`;
+    ui.batARow.classList.toggle("low", batA < CFG.BATTERY.lowThreshold);
+    ui.batBRow.classList.toggle("low", batB < CFG.BATTERY.lowThreshold);
 
     ui.hudDot.className = "status-dot";
     if (gameState.state === STATES.PLAY) ui.hudDot.classList.add("play");
@@ -302,6 +344,14 @@
       const rate = gameState.rig.aligned ? CFG.FLOW.gainRate : -CFG.FLOW.drainRate;
       gameState.dcFlow = Math.max(0, Math.min(100, gameState.dcFlow + rate * dt));
 
+      // Passive trickle recharge when idle and not overheating
+      const bats = gameState.batteries;
+      bats.idleTimer += dt;
+      if (bats.idleTimer >= CFG.BATTERY.idleDelay && !bats.overheating) {
+        bats.a = clampBattery(bats.a + CFG.BATTERY.trickleRate * dt);
+        bats.b = clampBattery(bats.b + CFG.BATTERY.trickleRate * dt);
+      }
+
       if (gameState.rig.aligned) {
         gameState.pulseOffset = (gameState.pulseOffset + dt * (1.1 + gameState.dcFlow * 0.012)) % 1;
       }
@@ -314,6 +364,17 @@
         setState(STATES.LOSE);
       }
     }
+
+    // Smoothly interpolate & clamp displayed battery values
+    const lerp = Math.min(1, CFG.BATTERY.lerpSpeed * dt);
+    gameState.batteries.a = clampBattery(gameState.batteries.a);
+    gameState.batteries.b = clampBattery(gameState.batteries.b);
+    gameState.batteries.displayA = clampBattery(
+      gameState.batteries.displayA + (gameState.batteries.a - gameState.batteries.displayA) * lerp
+    );
+    gameState.batteries.displayB = clampBattery(
+      gameState.batteries.displayB + (gameState.batteries.b - gameState.batteries.displayB) * lerp
+    );
 
     for (let i = sparkArcs.length - 1; i >= 0; i--) {
       sparkArcs[i].life -= sparkArcs[i].decay * dt;
@@ -780,6 +841,22 @@
     ctx.restore();
   }
 
+  function drawLowBatteryPulse() {
+    const low =
+      gameState.batteries.displayA < CFG.BATTERY.lowThreshold ||
+      gameState.batteries.displayB < CFG.BATTERY.lowThreshold;
+    if (!low) return;
+
+    const pulse = (Math.sin(gameState.totalTime * 5.2) * 0.5 + 0.5) * 0.16;
+    ctx.save();
+    const grad = ctx.createRadialGradient(RIG.x, RIG.y, 260, RIG.x, RIG.y, 760);
+    grad.addColorStop(0, "rgba(255, 77, 109, 0)");
+    grad.addColorStop(1, `rgba(255, 77, 109, ${pulse})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
     drawTrenchLayers();
@@ -789,6 +866,7 @@
     drawDCFlowGauge();
     drawSparkArcs();
     drawMarineSnow();
+    drawLowBatteryPulse();
     drawAmberFlash();
   }
 

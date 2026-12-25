@@ -40,6 +40,28 @@
       </div>
     </div>
 
+    <!-- Bottom-Left Dual-Battery Glass Gauge (clear of commutator rig) -->
+    <div id="battery-hud" aria-label="Dual Battery Gauge">
+      <div class="battery-row" id="battery-row-a">
+        <div class="battery-meta">
+          <span class="hud-label">BAT A</span>
+          <span class="hud-value cyan" id="bat-a-val">100%</span>
+        </div>
+        <div class="battery-track">
+          <div class="battery-fill cyan" id="bat-a-fill" style="width: 100%"></div>
+        </div>
+      </div>
+      <div class="battery-row" id="battery-row-b">
+        <div class="battery-meta">
+          <span class="hud-label">BAT B</span>
+          <span class="hud-value amber" id="bat-b-val">100%</span>
+        </div>
+        <div class="battery-track">
+          <div class="battery-fill amber" id="bat-b-fill" style="width: 100%"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Center Overlay for MENU / WIN / LOSE -->
     <div id="overlay" class="overlay visible">
       <div class="overlay-card">
