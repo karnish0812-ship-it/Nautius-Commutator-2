@@ -542,11 +542,10 @@
         ui.overlayTag.textContent = "G1099";
         ui.overlayTitle.textContent = "NAUTILUS COMMUTATOR";
         ui.overlaySub.textContent = "Abyssal Trench Sector";
-        ui.levelSelect.classList.remove("hidden");
-        if (ui.controlsLegend) ui.controlsLegend.classList.remove("hidden");
-        renderLevelSelect();
+        if (ui.levelSelect) ui.levelSelect.classList.add("hidden");
+        if (ui.controlsLegend) ui.controlsLegend.classList.add("hidden");
         ui.btnPlay.textContent = "PLAY";
-        ui.overlayHint.textContent = "A / D or Click to flip · R to restart";
+        if (ui.overlayHint) ui.overlayHint.textContent = "";
       } else if (nextState === STATES.WIN) {
         if (ui.controlsLegend) ui.controlsLegend.classList.add("hidden");
         const earned = computeStars();
@@ -564,18 +563,17 @@
         ui.overlayTag.textContent = `SECTOR CLEAR · ${"★".repeat(earned)}${"☆".repeat(3 - earned)}`;
         ui.overlayTitle.textContent = "DC FLOW LOCKED";
         ui.overlaySub.textContent = `Time ${gameState.elapsed.toFixed(1)}s · Best ${progress.bestTimes[gameState.level].toFixed(1)}s`;
-        ui.levelSelect.classList.remove("hidden");
-        renderLevelSelect();
+        if (ui.levelSelect) ui.levelSelect.classList.add("hidden");
         ui.btnPlay.textContent = gameState.level < CFG.LEVELS.length ? "NEXT LEVEL" : "PLAY AGAIN";
-        ui.overlayHint.textContent = "Press R for instant restart";
+        if (ui.overlayHint) ui.overlayHint.textContent = "";
       } else if (nextState === STATES.LOSE) {
         if (ui.controlsLegend) ui.controlsLegend.classList.add("hidden");
         ui.overlayTag.textContent = gameState.loseReason || "FLOW LOST";
         ui.overlayTitle.textContent = "COMMUTATOR LOST";
         ui.overlaySub.textContent = `Flow ${Math.round(gameState.dcFlow)}% · Depth ${Math.round(gameState.depthPressure)}%`;
-        ui.levelSelect.classList.add("hidden");
+        if (ui.levelSelect) ui.levelSelect.classList.add("hidden");
         ui.btnPlay.textContent = "RETRY LEVEL";
-        ui.overlayHint.textContent = "Press R for instant restart";
+        if (ui.overlayHint) ui.overlayHint.textContent = "";
       }
     }
 
