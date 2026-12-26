@@ -24,6 +24,15 @@
     hintStrip: document.getElementById("hint-strip"),
     levelSelect: document.getElementById("level-select"),
     controlsLegend: document.getElementById("controls-legend"),
+    btnLevels: document.getElementById("btn-levels"),
+    btnOverlayLevels: document.getElementById("btn-overlay-levels"),
+    levelsModal: document.getElementById("levels-modal"),
+    levelsModalList: document.getElementById("levels-modal-list"),
+    btnCloseLevels: document.getElementById("btn-close-levels"),
+    btnHowTo: document.getElementById("btn-howto"),
+    btnOverlayHowTo: document.getElementById("btn-overlay-howto"),
+    howtoModal: document.getElementById("howto-modal"),
+    btnCloseHowTo: document.getElementById("btn-close-howto"),
     btnMute: document.getElementById("btn-mute"),
     btnRestart: document.getElementById("btn-restart"),
     overlay: document.getElementById("overlay"),
@@ -658,8 +667,65 @@
     else if (gameState.state === STATES.LOSE) ui.hudDot.classList.add("lose");
   }
 
+  function openHowTo() {
+    if (!ui.howtoModal) return;
+    gameState.paused = true;
+    ui.howtoModal.classList.add("visible");
+  }
+
+  function closeHowTo() {
+    if (!ui.howtoModal) return;
+    ui.howtoModal.classList.remove("visible");
+    gameState.paused = false;
+  }
+
+  function openLevels() {
+    if (!ui.levelsModal || !ui.levelsModalList) return;
+    closeHowTo();
+    gameState.paused = true;
+    ui.levelsModalList.innerHTML = "";
+    CFG.LEVELS.forEach((lvl) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "lvl-card-btn" + (gameState.level === lvl.id ? " active" : "");
+      const s = progress.stars[lvl.id] || 0;
+      const starText = "★".repeat(s) + "☆".repeat(3 - s);
+      const best = progress.bestTimes[lvl.id];
+      btn.innerHTML = `
+        <div class="lvl-card-info">
+          <div class="lvl-card-title">Level ${lvl.id} — ${lvl.name}</div>
+          <div class="lvl-card-meta">${lvl.nodes} Nodes · ${lvl.duration}s</div>
+        </div>
+        <div class="lvl-card-right">
+          <span class="lvl-stars">${starText}</span>
+          <span class="lvl-card-meta">${best ? `Best ${best.toFixed(1)}s` : "Not cleared"}</span>
+        </div>
+      `;
+      btn.addEventListener("click", () => {
+        closeLevels();
+        gameState.level = lvl.id;
+        restart();
+      });
+      ui.levelsModalList.appendChild(btn);
+    });
+    ui.levelsModal.classList.add("visible");
+  }
+
+  function closeLevels() {
+    if (!ui.levelsModal) return;
+    ui.levelsModal.classList.remove("visible");
+    gameState.paused = false;
+  }
+
   // Input listeners
+  if (ui.btnLevels) ui.btnLevels.addEventListener("click", openLevels);
+  if (ui.btnOverlayLevels) ui.btnOverlayLevels.addEventListener("click", openLevels);
+  if (ui.btnCloseLevels) ui.btnCloseLevels.addEventListener("click", closeLevels);
+  if (ui.btnHowTo) ui.btnHowTo.addEventListener("click", openHowTo);
+  if (ui.btnOverlayHowTo) ui.btnOverlayHowTo.addEventListener("click", openHowTo);
+  if (ui.btnCloseHowTo) ui.btnCloseHowTo.addEventListener("click", closeHowTo);
   ui.btnPlay.addEventListener("click", () => {
+    closeHowTo();
     if (gameState.state === STATES.WIN && gameState.level < CFG.LEVELS.length) {
       gameState.level += 1;
     }

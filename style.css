@@ -386,6 +386,106 @@ body {
   font-weight: 700;
 }
 
+.overlay-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.howto-card {
+  max-width: 520px;
+  padding: 28px 34px 24px;
+}
+
+.howto-title {
+  font-size: 24px;
+}
+
+.howto-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  text-align: left;
+  width: 100%;
+  margin: 6px 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.howto-item b {
+  color: var(--cyan);
+  font-weight: 700;
+}
+
+.levels-card {
+  min-width: 440px;
+  max-width: 560px;
+  padding: 26px 32px 22px;
+}
+
+.levels-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin: 6px 0 10px;
+}
+
+.lvl-card-btn {
+  cursor: pointer;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(5, 22, 36, 0.78);
+  border: 1px solid rgba(44, 246, 232, 0.24);
+  color: var(--text-main);
+  text-align: left;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.lvl-card-btn:hover {
+  border-color: var(--cyan);
+  background: rgba(44, 246, 232, 0.12);
+  transform: translateY(-1px);
+}
+
+.lvl-card-btn.active {
+  border-color: var(--copper-hot);
+  background: rgba(240, 138, 60, 0.18);
+}
+
+.lvl-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lvl-card-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.lvl-card-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.lvl-card-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+
 .overlay.visible {
   opacity: 1;
   pointer-events: auto;

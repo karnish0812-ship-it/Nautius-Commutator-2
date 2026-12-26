@@ -13,6 +13,7 @@
     <!-- Top Glass HUD Pills (zero overlap, minimal text) -->
     <div id="hud" aria-label="Game HUD">
       <div class="hud-group hud-left">
+        <button id="btn-levels" class="hud-pill hud-btn" type="button" title="Select Level">LEVELS</button>
         <div class="hud-pill">
           <span class="hud-label">LEVEL</span>
           <span class="hud-value" id="hud-level">1</span>
@@ -38,6 +39,7 @@
           <span class="hud-label">DC FLOW</span>
           <span class="hud-value cyan" id="hud-flow">0%</span>
         </div>
+        <button id="btn-howto" class="hud-pill hud-btn" type="button" title="How to Play">?</button>
         <button id="btn-mute" class="hud-pill hud-btn hud-icon" type="button" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
         <button id="btn-restart" class="hud-pill hud-btn" type="button" title="Restart (R)">R</button>
       </div>
@@ -78,6 +80,10 @@
         <p class="overlay-sub" id="overlay-sub">Abyssal Trench Sector</p>
         <div id="level-select" class="level-select" aria-label="Level Select"></div>
         <button id="btn-play" class="btn-play" type="button">PLAY</button>
+        <div class="overlay-actions">
+          <button id="btn-overlay-levels" class="hud-pill hud-btn" type="button">LEVELS</button>
+          <button id="btn-overlay-howto" class="hud-pill hud-btn" type="button">HOW TO PLAY</button>
+        </div>
         <div id="controls-legend" class="controls-legend">
           <span><b>A / D / Q / E</b> Flip</span>
           <span><b>Space / R-Click</b> Dash</span>
@@ -85,6 +91,32 @@
           <span><b>R</b> Restart</span>
         </div>
         <div class="overlay-hint" id="overlay-hint">Press R to restart</div>
+      </div>
+    </div>
+    <!-- Level Select Modal -->
+    <div id="levels-modal" class="overlay" aria-label="Select Level">
+      <div class="overlay-card levels-card">
+        <div class="overlay-tag">SECTORS</div>
+        <h2 class="overlay-title howto-title">SELECT LEVEL</h2>
+        <div id="levels-modal-list" class="levels-modal-list"></div>
+        <button id="btn-close-levels" class="hud-pill hud-btn" type="button">CLOSE</button>
+      </div>
+    </div>
+
+    <!-- How to Play Modal -->
+    <div id="howto-modal" class="overlay" aria-label="How to Play">
+      <div class="overlay-card howto-card">
+        <div class="overlay-tag">GUIDE</div>
+        <h2 class="overlay-title howto-title">HOW TO PLAY</h2>
+        <div class="howto-list">
+          <div class="howto-item"><b>A / D / Q / E</b> or <b>Click</b> — Flip brush polarity to match rotor arcs</div>
+          <div class="howto-item"><b>Space</b> or <b>Right-Click</b> — Ballast Dash (uses Battery A then B, brief invulnerability)</div>
+          <div class="howto-item"><b>Hold S</b> — Vent ballast to push the rising depth line back down</div>
+          <div class="howto-item"><b>Capacitor Orbs</b> — Click or dash near them for +25 Battery &amp; +8 DC Flow</div>
+          <div class="howto-item"><b>Arc Flash</b> — Avoid flipping onto a <b>LOCKED</b> amber node</div>
+          <div class="howto-item"><b>R</b> — Instant restart in any state</div>
+        </div>
+        <button id="btn-close-howto" class="btn-play" type="button">GOT IT</button>
       </div>
     </div>
   </div>
